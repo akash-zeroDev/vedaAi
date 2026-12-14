@@ -8,6 +8,7 @@ import { connectDB } from './config/db';
 import redisClient from './config/redis';
 import assignmentRoutes from './routes/assignmentRoutes';
 import './workers/assessmentWorker';
+import { assignmentRoom, verifyAssignmentAccess } from './utils/assignmentAccess';
 
 const app = express();
 const PORT = process.env.PORT || 8000;
@@ -30,12 +31,16 @@ export const io = new Server(server, {
   }
 });
 
+io.use((socket, next) => {
+  const token = socket.handshake.auth.token;
+  const userId = typeof token === 'string' && verifyAssignmentAccess(token);
+  if (!userId) return next(new Error('Unauthorized'));
+  socket.data.assignmentUserId = userId;
+  next();
+});
+
 io.on('connection', (socket) => {
-  console.log(`Socket connected: ${socket.id}`);
-  
-  socket.on('disconnect', () => {
-    console.log(`Socket disconnected: ${socket.id}`);
-  });
+  void socket.join(assignmentRoom(socket.data.assignmentUserId));
 });
 
 const startServer = async () => {

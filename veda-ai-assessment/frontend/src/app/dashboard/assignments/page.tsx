@@ -26,11 +26,7 @@ export default function DashboardPage() {
       try {
         if (!session?.user?.id) return;
         const { apiFetch } = require('@/lib/api');
-        const res = await apiFetch('/api/assignments', {
-          headers: {
-            'x-user-id': session.user.id
-          }
-        });
+        const res = await apiFetch('/api/assignments');
         if (!res.ok) throw new Error('Failed to fetch assignments');
         const data = await res.json();
 

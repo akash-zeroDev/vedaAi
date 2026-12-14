@@ -18,13 +18,13 @@ const BottomNav = () => {
   };
 
   const isActive = (path: string) => {
-    if (path === '/dashboard' && pathname === '/dashboard') return true;
-    if (path !== '/dashboard' && pathname.startsWith(path)) return true;
+    if (path === '/') return pathname === '/';
+    if (pathname.startsWith(path)) return true;
     return false;
   };
 
   const navItems = [
-    { path: '/dashboard', label: 'Home', icon: '/mobile_home.svg' },
+    { path: '/', label: 'Home', icon: '/mobile_home.svg' },
     { path: '/dashboard/assignments', label: 'Assignments', icon: '/mobile_assign.svg' },
     { path: '/dashboard/toolkit', label: 'AI Toolkit', icon: '/mobile_aiToolkit.svg' },
   ];

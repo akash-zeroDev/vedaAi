@@ -32,17 +32,34 @@ The project is built as a full-stack TypeScript monorepo, decoupled into a robus
 
 ## Environment Variables
 
+The Writing Desk uses the existing NextAuth configuration. Set the same
+random `ASSIGNMENTS_API_SECRET` (at least 32 characters) in the frontend and
+backend server environments. Keep it server-only. The frontend issues
+short-lived assessment access tokens from signed-in sessions. Direct API
+clients and benchmark scripts that previously supplied only `x-user-id`
+must now use an authenticated access token.
+
 ### `/frontend/.env.local`
 ```env
-NEXT_PUBLIC_BACKEND_URL=http://localhost:8000
+NEXT_PUBLIC_API_URL=http://localhost:8000
+MONGODB_URI=mongodb://localhost:27017/veda-ai
+NEXTAUTH_URL=http://localhost:3000
+NEXTAUTH_SECRET=your_random_session_secret
+ASSIGNMENTS_API_SECRET=your_shared_assessment_secret
+# Configure these pairs for Google and GitHub sign-in.
+GOOGLE_ID=
+GOOGLE_SECRET=
+GITHUB_ID=
+GITHUB_SECRET=
 ```
 
 ### `/backend/.env`
 ```env
 PORT=8000
-MONGODB_URI=mongodb://localhost:27017/Graphite
+MONGO_URI=mongodb://localhost:27017/veda-ai
 REDIS_URL=redis://127.0.0.1:6379
 GEMINI_API_KEY=your_gemini_api_key_here
+ASSIGNMENTS_API_SECRET=your_shared_assessment_secret
 ```
 
 ## Local Setup Instructions

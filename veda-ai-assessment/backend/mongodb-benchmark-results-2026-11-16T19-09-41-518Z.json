@@ -1,0 +1,102 @@
+{
+  "database": "test",
+  "sampledAt": "2026-11-16T19:09:41.519Z",
+  "runs": 30,
+  "benchmarkUserId": "graphite-benchmark-user",
+  "indexes": {
+    "assignments": [
+      {
+        "name": "_id_",
+        "key": {
+          "_id": 1
+        },
+        "unique": false
+      },
+      {
+        "name": "userId_1_createdAt_-1",
+        "key": {
+          "userId": 1,
+          "createdAt": -1
+        },
+        "unique": false
+      }
+    ],
+    "results": [
+      {
+        "name": "_id_",
+        "key": {
+          "_id": 1
+        },
+        "unique": false
+      },
+      {
+        "name": "assignmentId_1",
+        "key": {
+          "assignmentId": 1
+        },
+        "unique": false
+      }
+    ]
+  },
+  "metrics": [
+    {
+      "query": "Assignment list (all)",
+      "records": 58,
+      "samples": 30,
+      "p50Ms": 31.53,
+      "p90Ms": 35.09,
+      "p95Ms": 56.28,
+      "meanMs": 36.23
+    },
+    {
+      "query": "Assignment list (limit 20)",
+      "records": 20,
+      "samples": 30,
+      "p50Ms": 31.49,
+      "p90Ms": 34.76,
+      "p95Ms": 39.19,
+      "meanMs": 32.3
+    },
+    {
+      "query": "Result lookup by assignmentId",
+      "records": 1,
+      "samples": 30,
+      "p50Ms": 28.99,
+      "p90Ms": 34.99,
+      "p95Ms": 38.77,
+      "meanMs": 30.34
+    }
+  ],
+  "explains": {
+    "assignmentList": {
+      "stages": [
+        "FETCH",
+        "IXSCAN"
+      ],
+      "nReturned": 58,
+      "totalDocsExamined": 58,
+      "totalKeysExamined": 58,
+      "executionTimeMillis": 0
+    },
+    "assignmentListLimit20": {
+      "stages": [
+        "LIMIT",
+        "FETCH",
+        "IXSCAN"
+      ],
+      "nReturned": 20,
+      "totalDocsExamined": 20,
+      "totalKeysExamined": 20,
+      "executionTimeMillis": 0
+    },
+    "resultByAssignmentId": {
+      "stages": [
+        "EXPRESS_IXSCAN"
+      ],
+      "nReturned": 1,
+      "totalDocsExamined": 1,
+      "totalKeysExamined": 1,
+      "executionTimeMillis": 0
+    }
+  }
+}

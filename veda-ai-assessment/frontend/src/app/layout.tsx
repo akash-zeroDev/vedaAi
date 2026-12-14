@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "graphite Assessment Creator",
-  description: "AI-powered assessment generation platform",
+  title: "Foolscap — The Assessment Desk",
+  description: "Create, organize, and print classroom assessments.",
 };
 
 export default function RootLayout({

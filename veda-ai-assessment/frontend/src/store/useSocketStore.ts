@@ -8,7 +8,7 @@ interface SocketState {
   disconnect: () => void;
 }
 
-import { API_URL } from '@/lib/api';
+import { API_URL, getAssignmentAccess } from '@/lib/api';
 
 const BACKEND_URL = API_URL;
 
@@ -17,9 +17,15 @@ export const useSocketStore = create<SocketState>((set, get) => ({
   isConnected: false,
 
   connect: () => {
-    if (get().socket?.connected) return;
+    if (get().socket) return;
 
     const socket = io(BACKEND_URL, {
+      auth: (callback) => {
+        void getAssignmentAccess().then(
+          access => callback({ token: access.token }),
+          () => callback({}),
+        );
+      },
       reconnectionAttempts: 5,
       reconnectionDelay: 1000,
     });

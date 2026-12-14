@@ -1,41 +1,31 @@
-import { withAuth } from 'next-auth/middleware';
-import { NextResponse } from 'next/server';
+import { getToken } from 'next-auth/jwt';
+import { NextResponse, type NextRequest } from 'next/server';
+import { accountDestination } from '@/lib/accountDestination';
 
-export default withAuth(
-  function middleware(req) {
-    const token = req.nextauth.token;
-    const isAuth = !!token;
-    const isAuthPage = req.nextUrl.pathname.startsWith('/auth');
-    const isOnboardingPage = req.nextUrl.pathname.startsWith('/onboarding');
-    
-    if (isAuth) {
-      if (isAuthPage) {
-        return NextResponse.redirect(new URL('/dashboard', req.url));
-      }
+export async function middleware(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  if (pathname === '/dashboard') return NextResponse.redirect(new URL('/', request.url));
+  const token = await getToken({ req: request });
+  const destination = accountDestination(request.nextUrl.searchParams.get('callbackUrl'));
+  const onboarded = token?.isOnboarded && token.schoolName;
+  const dashboard = pathname.startsWith('/dashboard') || pathname.startsWith('/toolkit');
+  const auth = pathname === '/auth';
 
-      const needsOnboarding = !token.isOnboarded || !token.schoolName;
-      
-      if (needsOnboarding && !isOnboardingPage && !req.nextUrl.pathname.startsWith('/api/')) {
-        return NextResponse.redirect(new URL('/onboarding', req.url));
-      }
-
-      if (!needsOnboarding && isOnboardingPage) {
-        return NextResponse.redirect(new URL('/dashboard', req.url));
-      }
-    }
-  },
-  {
-    callbacks: {
-      authorized: ({ req, token }) => {
-        const path = req.nextUrl.pathname;
-        if (path.startsWith('/dashboard') || path.startsWith('/toolkit') || path.startsWith('/onboarding')) {
-          return !!token;
-        }
-        return true;
-      }
-    }
+  if (!token && !auth) {
+    const url = new URL('/auth', request.url);
+    url.searchParams.set('callbackUrl', dashboard ? pathname + search : destination);
+    return NextResponse.redirect(url);
   }
-);
+
+  if (token && auth) return NextResponse.redirect(new URL(destination, request.url));
+  if (pathname === '/onboarding' && onboarded) return NextResponse.redirect(new URL(destination, request.url));
+  if (dashboard && !onboarded) {
+    const url = new URL('/onboarding', request.url);
+    url.searchParams.set('callbackUrl', pathname + search);
+    return NextResponse.redirect(url);
+  }
+  return NextResponse.next();
+}
 
 export const config = {
   matcher: ['/dashboard/:path*', '/toolkit/:path*', '/onboarding', '/auth'],

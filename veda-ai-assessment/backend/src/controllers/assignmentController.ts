@@ -22,12 +22,7 @@ export const createAssignment = async (req: Request, res: Response): Promise<voi
     }
 
     const payload = parseResult.data;
-    const userId = req.headers['x-user-id'] as string;
-    
-    if (!userId) {
-      res.status(401).json({ error: 'Unauthorized: Missing x-user-id header' });
-      return;
-    }
+    const userId = res.locals.assignmentUserId as string;
 
     let fileData = null;
     if (req.file) {
@@ -54,13 +49,9 @@ export const createAssignment = async (req: Request, res: Response): Promise<voi
   }
 };
 
-export const getAssignments = async (req: Request, res: Response): Promise<void> => {
+export const getAssignments = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const userId = req.headers['x-user-id'] as string;
-    if (!userId) {
-      res.status(401).json({ error: 'Unauthorized: Missing x-user-id header' });
-      return;
-    }
+    const userId = res.locals.assignmentUserId as string;
     const assignments = await AssignmentService.getAllAssignments(userId);
     res.status(200).json(assignments);
   } catch (error) {

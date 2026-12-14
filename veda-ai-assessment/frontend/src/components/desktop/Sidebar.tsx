@@ -24,8 +24,8 @@ const Sidebar = () => {
   };
 
   const isActive = (path: string) => {
-    if (path === '/dashboard' && pathname === '/dashboard') return true;
-    if (path !== '/dashboard' && pathname.startsWith(path)) return true;
+    if (path === '/') return pathname === '/';
+    if (pathname.startsWith(path)) return true;
     return false;
   };
 
@@ -40,8 +40,8 @@ const Sidebar = () => {
         </div>
 
         <nav className="flex-1 px-[20px] py-[8px] flex flex-col gap-[6px] overflow-y-auto">
-          <Link href="/dashboard" onClick={(e) => handleNav(e, '/dashboard')} className={`group flex items-center gap-[14px] px-[14px] py-[12px] rounded-xl transition-all duration-200 ${isActive('/dashboard') ? 'bg-indigo-50/80 text-indigo-700 font-bold shadow-sm' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'}`}>
-            <img src="/home.svg" alt="Home" className={`w-[20px] h-[20px] transition-transform duration-300 group-hover:scale-110 ${isActive('/dashboard') ? 'opacity-100' : 'opacity-60'}`} />
+          <Link href="/" onClick={(e) => handleNav(e, '/')} className={`group flex items-center gap-[14px] px-[14px] py-[12px] rounded-xl transition-all duration-200 ${isActive('/') ? 'bg-indigo-50/80 text-indigo-700 font-bold shadow-sm' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'}`}>
+            <img src="/home.svg" alt="Home" className={`w-[20px] h-[20px] transition-transform duration-300 group-hover:scale-110 ${isActive('/') ? 'opacity-100' : 'opacity-60'}`} />
             <span className="text-[14.5px]">Home</span>
           </Link>
 

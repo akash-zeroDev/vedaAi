@@ -33,7 +33,7 @@ export interface ProcessorDependencies {
   generate(contents: any[]): Promise<{ text: string; tokenUsage: number }>;
   invalidate(assignmentId: string, userId: string): Promise<unknown>;
   cacheResult?(job: AssessmentJob, content: AssessmentResult): Promise<unknown>;
-  emit(event: 'assignment:updated', payload: Record<string, unknown>): void;
+  emit(event: 'assignment:updated', payload: Record<string, unknown>, userId: string): void;
   log(fields: Record<string, unknown>): void;
   random?: () => number;
 }
@@ -59,16 +59,16 @@ async function invalidate(deps: ProcessorDependencies, job: AssessmentJob, userI
   catch { log(deps, job, { event: 'cache_invalidation_failed', category: 'cache', terminal: false }); }
 }
 
-function emit(deps: ProcessorDependencies, job: AssessmentJob, payload: Record<string, unknown>) {
+function emit(deps: ProcessorDependencies, job: AssessmentJob, userId: string, payload: Record<string, unknown>) {
   // Socket.IO is best effort. Polling reads the durable MongoDB terminal status.
-  try { deps.emit('assignment:updated', { assignmentId: job.data.assignmentId, generationId: job.data.generationId, ...payload }); }
+  try { deps.emit('assignment:updated', { assignmentId: job.data.assignmentId, generationId: job.data.generationId, ...payload }, userId); }
   catch { log(deps, job, { event: 'notification_failed', category: 'socket', terminal: false }); }
 }
 
 async function finish(job: AssessmentJob, result: StoredResult, deps: ProcessorDependencies, reusedResult: boolean, attempt = job.attemptsMade + 1) {
   const assignment = await deps.store.transition(job.data.assignmentId, job.data.generationId, 'completed', result.tokenUsage ?? 0);
   if (assignment) {
-    emit(deps, job, { status: 'completed', data: result.content });
+    emit(deps, job, assignment.userId, { status: 'completed', data: result.content });
     await invalidate(deps, job, assignment.userId);
     try { await deps.cacheResult?.(job, result.content); }
     catch { log(deps, job, { event: 'result_cache_write_failed', category: 'cache', terminal: false }); }
@@ -149,7 +149,7 @@ export async function handleAssessmentFailure(job: AssessmentJob, error: unknown
   }
   const failed = await deps.store.transition(job.data.assignmentId, job.data.generationId, 'failed');
   if (failed) {
-    emit(deps, job, { status: 'failed', error: 'Generation failed for this assignment. Please try regenerating.' });
+    emit(deps, job, failed.userId, { status: 'failed', error: 'Generation failed for this assignment. Please try regenerating.' });
     await invalidate(deps, job, failed.userId);
   }
   log(deps, job, { event: 'generation_failed', attempt: job.attemptsMade || 1, category: failure.category,

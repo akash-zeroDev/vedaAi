@@ -6,6 +6,7 @@ import { generateAIContent } from '../utils/llmRouter';
 import { assessmentBackoff, maximumAttempts } from '../utils/assessmentRetry';
 import { assessmentStore } from './assessmentPersistence';
 import { assessmentQueue } from '../queues/assessmentQueue';
+import { assignmentRoom } from '../utils/assignmentAccess';
 import { createAssessmentProcessor, handleAssessmentFailure, reconcileFailedBatch, type ProcessorDependencies } from './assessmentProcessor';
 
 const assignmentSchema = {
@@ -59,7 +60,7 @@ const dependencies: ProcessorDependencies = {
     const hash = job.data.payload.llmHash;
     return hash ? cacheOperation(redisClient.set(`llm_cache:${hash}`, JSON.stringify(content), 'EX', 2592000)) : Promise.resolve();
   },
-  emit: (event, payload) => { io.emit(event, payload); },
+  emit: (event, payload, userId) => { io.to(assignmentRoom(userId)).emit(event, payload); },
   log: fields => { console.log(JSON.stringify({ component: 'assessment-worker', ...fields })); },
 };
 

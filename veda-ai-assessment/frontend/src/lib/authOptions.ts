@@ -3,13 +3,13 @@ import CredentialsProvider from 'next-auth/providers/credentials';
 import GoogleProvider from 'next-auth/providers/google';
 import GithubProvider from 'next-auth/providers/github';
 import { MongoDBAdapter } from '@auth/mongodb-adapter';
-import clientPromise from './mongodb';
+import { getMongoClient } from './mongodb';
 import { connectToDatabase } from './mongoose';
 import { User } from './models/User';
 import bcrypt from 'bcryptjs';
 
 export const authOptions: NextAuthOptions = {
-  adapter: MongoDBAdapter(clientPromise) as any,
+  adapter: MongoDBAdapter(getMongoClient) as any,
   session: {
     strategy: 'jwt',
   },
