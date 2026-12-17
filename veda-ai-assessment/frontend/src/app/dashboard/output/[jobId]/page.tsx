@@ -59,7 +59,10 @@ const OutputPage = () => {
     const fetchResult = async () => {
       try {
         const { apiFetch } = require('@/lib/api');
-        const res = await apiFetch(`/api/assignments/${jobId}/result`);
+        let res = await apiFetch(`/api/assignments/${jobId}/result`).catch(() => null);
+        if (!res || (!res.ok && res.status >= 500)) {
+          res = await fetch(`/api/assignments/local/${jobId}/result`, { cache: 'no-store' });
+        }
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
           const errMsg = errData.error || errData.message || 'Failed to load assignment data.';

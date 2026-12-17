@@ -5,18 +5,12 @@ import type { PointerEvent } from "react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
+import type { PaperSummary } from "@/lib/assignments";
 import { useSocketStore } from "@/store/useSocketStore";
 import styles from "./foolscap.module.css";
 
 type Profile = { name?: string | null; email?: string | null; image?: string | null };
-type Paper = {
-  _id: string;
-  title: string;
-  status: "pending" | "processing" | "completed" | "failed";
-  createdAt?: string;
-  totalQuestions?: number;
-  totalMarks?: number;
-};
+type Paper = PaperSummary;
 
 const samples = [
   { subject: "Biology", level: "Class X", title: "Photosynthesis & Respiration", marks: 40, question: "Explain how guard cells regulate stomatal opening during daylight, and describe the role of chlorophyll in photosynthesis.", sketch: "6CO₂ + 6H₂O  →  C₆H₁₂O₆ + 6O₂", note: "Show the link between light and gas exchange." },
@@ -59,7 +53,7 @@ function Account({ user }: { user: Profile | null }) {
   );
 }
 
-export function WritingDesk({ user }: { user: Profile | null }) {
+export function WritingDesk({ user, initialPapers }: { user: Profile | null; initialPapers?: Paper[] }) {
   const [selected, selectSample] = useState(0);
   const [replay, setReplay] = useState(0);
   const [annotations, setAnnotations] = useState(true);
@@ -112,7 +106,7 @@ export function WritingDesk({ user }: { user: Profile | null }) {
                 <Link href={createHref} className={styles.primary}>Create an assessment <span aria-hidden="true">+</span></Link>
                 <button type="button" className={styles.secondary} onClick={() => { setAnnotations(true); setReplay(value => value + 1); }}>Replay pencil demo</button>
               </div>
-              <a className={styles.browse} href="#papers">{user ? "Browse your papers" : "Browse sample papers"}</a>
+              <a className={styles.browse} href="#papers">{user ? "Browse your papers" : "Log in to see your assignments"}</a>
               <div className={styles.subjects} role="group" aria-label="Sample subject">
                 <span>Sample papers</span>
                 {samples.map((item, index) => <button type="button" key={item.subject} aria-pressed={selected === index} onClick={() => chooseSample(index)}>{item.subject}</button>)}
@@ -149,7 +143,7 @@ export function WritingDesk({ user }: { user: Profile | null }) {
             </div>
           </section>
           <div className={styles.tear} aria-hidden="true" />
-          <PaperFile signedIn={!!user} createHref={createHref} sampleIndex={selected} onSelect={chooseSample} />
+          <PaperFile signedIn={!!user} createHref={createHref} initialPapers={initialPapers} />
         </main>
       </div>
       <footer className={styles.footer}><Wordmark /><a href="#top">Back to Writing Desk</a></footer>
@@ -157,80 +151,104 @@ export function WritingDesk({ user }: { user: Profile | null }) {
   );
 }
 
-function PaperFile({ signedIn, createHref, sampleIndex, onSelect }: {
-  signedIn: boolean; createHref: string; sampleIndex: number; onSelect: (index: number) => void;
+async function fetchPapers(signal: AbortSignal): Promise<Paper[]> {
+  try {
+    const response = await apiFetch("/api/assignments", { signal });
+    if (response.ok) {
+      const data = await response.json();
+      if (Array.isArray(data)) return data;
+    }
+  } catch (err) {
+    if (signal.aborted) throw err;
+  }
+
+  const fallback = await fetch("/api/assignments/list", { cache: "no-store", signal });
+  if (!fallback.ok) throw new Error("Could not load papers");
+  const data = await fallback.json();
+  if (!Array.isArray(data)) throw new Error("Invalid paper list");
+  return data;
+}
+
+function PaperFile({ signedIn, createHref, initialPapers }: {
+  signedIn: boolean; createHref: string; initialPapers?: Paper[];
 }) {
-  const [papers, setPapers] = useState<Paper[]>([]);
+  const [papers, setPapers] = useState<Paper[]>(() => initialPapers ?? []);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All papers");
-  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [state, setState] = useState<"loading" | "ready" | "error">(() =>
+    !signedIn || initialPapers !== undefined ? "ready" : "loading"
+  );
   const [loadCount, setLoadCount] = useState(0);
   const [paperId, setPaperId] = useState("");
   const search = query.trim().toLowerCase();
-  const matchingSamples = samples.filter(item => `${item.title} ${item.subject}`.toLowerCase().includes(search));
-  const matchingPapers = papers.filter(paper => paper.title.toLowerCase().includes(search) &&
-    (filter === "All papers" || (filter === "Finished" ? paper.status === "completed" : paper.status === "pending" || paper.status === "processing")));
+  const matchingPapers = papers.filter(paper => {
+    const status = paper.status ?? "completed";
+    return paper.title.toLowerCase().includes(search) &&
+      (filter === "All papers" || (filter === "Completed" ? status === "completed" : status === "pending" || status === "processing"));
+  });
   const active = matchingPapers.find(paper => paper._id === paperId) || matchingPapers[0];
-  const sample = matchingSamples.includes(samples[sampleIndex]) ? samples[sampleIndex] : matchingSamples[0];
 
   useEffect(() => {
     if (!signedIn) return;
     const controller = new AbortController();
-    apiFetch("/api/assignments", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) })
-      .then(async response => {
-        if (!response.ok) throw new Error("Could not load papers");
-        const data = await response.json();
-        if (!Array.isArray(data)) throw new Error("Invalid paper list");
+    fetchPapers(AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]))
+      .then(data => {
         if (!controller.signal.aborted) {
           setPapers(data);
           setState("ready");
         }
       })
-      .catch(() => { if (!controller.signal.aborted) setState("error"); });
+      .catch(() => {
+        if (!controller.signal.aborted && initialPapers === undefined) setState("error");
+      });
     return () => controller.abort();
-  }, [signedIn, loadCount]);
+  }, [signedIn, loadCount, initialPapers]);
 
   return (
     <section id="papers" className={styles.archive} aria-labelledby="paper-file-title">
       <div className={styles.archiveInner}>
         <header className={styles.archiveHead}>
           <h2 id="paper-file-title">Paper File<span>.</span></h2>
-          <input type="search" aria-label="Find a paper" placeholder="Find a paper…" value={query} onChange={event => setQuery(event.target.value)} />
+          {signedIn && (
+            <input type="search" aria-label="Find a paper" placeholder="Find a paper…" value={query} onChange={event => setQuery(event.target.value)} />
+          )}
         </header>
         <div className={styles.file}>
           <div className={styles.fileTabs}>
-            {signedIn ? ["All papers", "In progress", "Finished"].map(item =>
+            {signedIn ? ["All papers", "Completed", "In progress"].map(item =>
               <button key={item} type="button" aria-pressed={item === filter} onClick={() => setFilter(item)}>{item}</button>,
-            ) : <strong>Sample collection</strong>}
+            ) : <strong>Your assignments</strong>}
           </div>
-          {signedIn && state !== "ready" ? <div className={styles.fileMessage} role="status">
+          {!signedIn ? (
+            <div className={styles.fileMessage} role="status">
+              Log in to see your assignments.
+              <Link href="/auth?callbackUrl=%2F%23papers">Log in</Link>
+            </div>
+          ) : state !== "ready" ? <div className={styles.fileMessage} role="status">
             {state === "loading" ? "Loading your papers…" : <>Your papers couldn’t be loaded. <button type="button" onClick={() => { setState("loading"); setLoadCount(count => count + 1); }}>Try again</button></>}
           </div> : (
             <div className={styles.fileGrid}>
               <div className={styles.fileRows}>
-                <div className={styles.fileHeading}><span>Assessment</span><span>{signedIn ? "Created" : "Subject"}</span></div>
-                {signedIn ? matchingPapers.map(paper => (
+                <div className={styles.fileHeading}><span>Assessment</span><span>Created</span></div>
+                {matchingPapers.map(paper => (
                   <button type="button" key={paper._id} aria-pressed={active?._id === paper._id} onClick={() => setPaperId(paper._id)}>
                     <strong>{paper.title}</strong><span>{paper.createdAt ? paperDate.format(new Date(paper.createdAt)) : "—"}</span>
                   </button>
-                )) : matchingSamples.map(item => (
-                  <button type="button" key={item.subject} aria-pressed={sample === item} onClick={() => onSelect(samples.indexOf(item))}>
-                    <strong>{item.title}</strong><span>{item.subject}</span>
-                  </button>
                 ))}
-                {!(signedIn ? matchingPapers.length : matchingSamples.length) && <div className={styles.fileMessage}>
+                {!matchingPapers.length && <div className={styles.fileMessage}>
                   {query ? "No papers match that search." : filter !== "All papers" ? "No papers in this category." : "Your file is empty."}
-                  {signedIn && !query && filter === "All papers" && <Link href={createHref}>Create your first assessment</Link>}
+                  {!query && filter === "All papers" && <Link href={createHref}>Create your first assessment</Link>}
                 </div>}
               </div>
               <div className={styles.filePreview}>
-                {signedIn && active ? (
-                  <article><p>{active.status === "completed" ? "Finished" : active.status === "failed" ? "Generation failed" : "In progress"}</p>
-                    <h3>{active.title}</h3><p>{active.totalQuestions} questions · {active.totalMarks} marks</p>
-                    {(active.status === "completed" || active.status === "failed") && <Link className={styles.secondary} href={`/dashboard/output/${active._id}`}>Open paper</Link>}
+                {active ? (
+                  <article><p>{active.status === "failed" ? "Generation failed" : (active.status === "pending" || active.status === "processing") ? "In progress" : "Completed"}</p>
+                    <h3>{active.title}</h3>
+                    {(active.totalQuestions !== undefined || active.totalMarks !== undefined) && (
+                      <p>{active.totalQuestions ?? 0} questions · {active.totalMarks ?? 0} marks</p>
+                    )}
+                    {(active.status === "completed" || active.status === "failed" || !active.status) && <Link className={styles.secondary} href={`/dashboard/output/${active._id}`}>Open paper</Link>}
                   </article>
-                ) : !signedIn && sample ? (
-                  <article><p>{sample.subject} · {sample.level} · Sample</p><h3>{sample.title}</h3><p>{sample.question}</p><div className={styles.answerLines} aria-hidden="true" /></article>
                 ) : null}
               </div>
             </div>
