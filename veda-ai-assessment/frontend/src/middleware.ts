@@ -8,7 +8,7 @@ export async function middleware(request: NextRequest) {
   const token = await getToken({ req: request });
   const destination = accountDestination(request.nextUrl.searchParams.get('callbackUrl'));
   const onboarded = token?.isOnboarded && token.schoolName;
-  const dashboard = pathname.startsWith('/dashboard') || pathname.startsWith('/toolkit');
+  const dashboard = pathname.startsWith('/dashboard') || pathname.startsWith('/toolkit') || pathname.startsWith('/create');
   const auth = pathname === '/auth';
 
   if (!token && !auth) {
@@ -28,5 +28,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/dashboard/:path*', '/toolkit/:path*', '/onboarding', '/auth'],
+  matcher: ['/dashboard/:path*', '/toolkit/:path*', '/create', '/onboarding', '/auth'],
 };

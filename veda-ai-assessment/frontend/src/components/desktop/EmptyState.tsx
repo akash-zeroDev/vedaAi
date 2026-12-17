@@ -21,7 +21,7 @@ const EmptyState = () => {
           Create your first assignment to start collecting and grading student submissions. You can set up rubrics, define marking criteria, and let AI assist with grading.
         </p>
 
-        <Link href="/dashboard/create" className="flex items-center justify-center gap-[8px] bg-[#111827] text-white py-[12px] px-[24px] rounded-[100px] hover:bg-[#374151] transition-colors shadow-md">
+        <Link href="/create" className="flex items-center justify-center gap-[8px] bg-[#111827] text-white py-[12px] px-[24px] rounded-[100px] hover:bg-[#374151] transition-colors shadow-md">
           <Plus size={18} />
           <span className="font-semibold text-[14px]">Create Your First Assignment</span>
         </Link>

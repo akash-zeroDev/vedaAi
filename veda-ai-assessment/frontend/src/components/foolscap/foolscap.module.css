@@ -14,7 +14,7 @@
   color: var(--ink);
   font-family: Bricolage, Arial, sans-serif;
 }
-.desk :is(a, button, input, summary):focus-visible { outline: 2px solid var(--red); outline-offset: 4px; }
+.desk :is(a, button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--red); outline-offset: 4px; }
 .desk button { cursor: pointer; }
 .desk button:disabled { cursor: default; opacity: .55; }
 .canvas {
@@ -74,7 +74,8 @@
 }
 .intro { font-size: 1rem; line-height: 1.65; max-width: 26rem; margin-top: 1.5rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .9rem; align-items: center; margin-top: 1.65rem; }
-.browse { display: inline-block; margin-top: 1.2rem; font-size: .9rem; color: var(--muted); font-weight: 700; text-underline-offset: .25em; }
+.trustLine { margin-top: .85rem; font-size: .8125rem; color: var(--muted); font-weight: 500; }
+.browse { display: inline-block; margin-top: 1rem; font-size: .9rem; color: var(--muted); font-weight: 700; text-underline-offset: .25em; }
 .browse:hover { text-decoration: underline; }
 .subjects { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; border-top: 1px solid #25292c28; margin-top: 1.65rem; padding-top: .9rem; }
 .subjects span { margin-right: .4rem; color: var(--muted); font-size: .875rem; }
@@ -322,21 +323,42 @@
 }
 
 .agedBtn, .agedClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .42rem;
   min-height: 2.35rem;
-  padding: .4rem .9rem;
-  border: 1px solid rgba(99, 71, 34, 0.42);
-  background: rgba(252, 245, 224, 0.72);
+  padding: .38rem .85rem;
+  border: 1.5px solid rgba(74, 52, 24, 0.62);
+  background: rgba(252, 245, 224, 0.68);
   color: #2b2114;
-  font-size: .8125rem;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: .75rem;
   font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  box-shadow: 2px 2px 0 rgba(56, 39, 16, 0.34);
+  transition: transform .12s, box-shadow .12s, background-color .15s;
 }
 .agedBtn:hover, .agedClose:hover {
-  background: #fbf2d6;
+  background: #fbf0cf;
   border-color: #2b2114;
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 rgba(56, 39, 16, 0.38);
+}
+.agedBtn:active, .agedClose:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 rgba(56, 39, 16, 0.34);
 }
 .agedClose {
-  border-color: rgba(145, 42, 34, 0.45);
+  border-color: rgba(145, 42, 34, 0.65);
   color: #7d1e17;
+  box-shadow: 2px 2px 0 rgba(125, 30, 23, 0.28);
+}
+.agedClose:hover {
+  border-color: #7d1e17;
+  background: #fae8db;
+  box-shadow: 3px 3px 0 rgba(125, 30, 23, 0.34);
 }
 
 .agedScroll {
@@ -344,6 +366,8 @@
   z-index: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(124, 84, 28, 0.42) transparent;
   padding: 1.5rem 2.5rem 2.8rem 4.35rem;
   font-family: Georgia, "Times New Roman", serif;
 }
@@ -413,15 +437,496 @@
   }
 }
 
-@media print {
-  .paperDialog[open] {
-    position: static;
-    width: 100%;
-    max-width: none;
-    max-height: none;
+/* ── Foolscap Create Desk ── */
+.visuallyHidden {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+.createMain {
+  max-width: 100rem;
+  margin: 0 auto;
+  padding: clamp(1.8rem, 3.5vw, 3rem) 5% 4.5rem;
+}
+
+.createLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(17rem, .65fr);
+  align-items: start;
+  gap: clamp(1.5rem, 4vw, 3.2rem);
+}
+
+.createSheet {
+  --gutter: 3.1rem;
+  transform: none;
+  min-height: auto;
+  padding: 1.75rem 2rem 2rem 4.35rem;
+}
+
+.createTitle {
+  margin-top: .4rem;
+  font-size: clamp(1.65rem, 2.7vw, 2.35rem);
+  font-weight: 800;
+  letter-spacing: -.04em;
+  line-height: 1.1;
+}
+
+.createSubtitle {
+  margin-top: .35rem;
+  color: var(--muted);
+  font-size: .95rem;
+  line-height: 1.5;
+}
+
+.createForm {
+  margin-top: 1.5rem;
+  display: grid;
+  gap: 1.4rem;
+}
+
+.createRow2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 1.25rem;
+}
+
+.field input,
+.field select,
+.field textarea {
+  font: inherit;
+  font-size: max(1rem, 1em);
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .42rem .25rem;
+  border: 0;
+  border-bottom: 1px solid #879fad;
+  border-radius: 0;
+  color: var(--ink);
+  background: #fcfdfde0;
+}
+
+.field textarea {
+  min-height: 6.2rem;
+  padding: .65rem .75rem;
+  border: 1px solid #9cb0bd;
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.field :is(input, select, textarea):focus {
+  border-color: var(--red);
+  border-bottom-color: var(--red);
+  outline-offset: 2px !important;
+}
+
+.fieldHint {
+  color: var(--muted);
+  font-size: .8125rem;
+  margin-top: .25rem;
+}
+
+.dropzone {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: .45rem;
+  padding: 1.5rem 1.25rem;
+  border: 1.5px dashed #879fad;
+  background: rgba(255, 255, 255, 0.72);
+  transition: border-color .15s, background-color .15s;
+}
+
+.dropzone[data-drag="true"] {
+  border-color: var(--red);
+  background: #fff6f3;
+}
+
+.dropzoneTitle {
+  font-weight: 700;
+  font-size: .95rem;
+  color: var(--ink);
+}
+
+.dropzoneMeta {
+  font-size: .78rem;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.dropzoneBtn {
+  margin-top: .25rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  min-height: 2.5rem;
+  padding: .45rem 1rem;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  font-size: .875rem;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+.dropzoneBtn:hover {
+  border-color: var(--ink);
+}
+.dropzoneInput:focus-visible + .dropzoneBtn {
+  outline: 2px solid var(--red);
+  outline-offset: 3px;
+}
+
+.filePill {
+  margin-top: .35rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .3rem .65rem;
+  border: 1px solid #96b89e;
+  background: #f1f8f2;
+  color: #265231;
+  font-size: .84rem;
+  font-weight: 600;
+}
+.filePill button {
+  color: #7d1e17;
+  display: inline-flex;
+  align-items: center;
+  padding: .15rem;
+}
+
+.qFieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: .85rem;
+}
+
+.qLegend {
+  font-size: .875rem;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: .35rem;
+}
+
+.qList {
+  display: grid;
+  gap: .75rem;
+}
+
+.qRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) auto auto auto;
+  align-items: end;
+  gap: .75rem;
+  padding: .85rem .95rem;
+  border: 1px solid #cfd6db;
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.qTypeWrap {
+  display: grid;
+  gap: .25rem;
+  min-width: 0;
+}
+.qTypeWrap label {
+  font-size: .75rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+
+.selectWrap {
+  position: relative;
+}
+.selectWrap select {
+  font: inherit;
+  font-size: max(1rem, 1em);
+  width: 100%;
+  min-height: 2.65rem;
+  padding: .35rem 2rem .35rem .35rem;
+  appearance: none;
+  border: 0;
+  border-bottom: 1px solid #879fad;
+  background: #fcfdfd;
+  color: var(--ink);
+  cursor: pointer;
+}
+.selectChevron {
+  position: absolute;
+  right: .45rem;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted);
+}
+
+.customTypeRow {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.customTypeRow input {
+  font: inherit;
+  font-size: max(1rem, 1em);
+  width: 100%;
+  min-height: 2.65rem;
+  padding: .35rem .25rem;
+  border: 0;
+  border-bottom: 1px solid #879fad;
+  background: #fcfdfd;
+}
+.resetLink {
+  font-size: .78rem;
+  font-weight: 700;
+  color: var(--red);
+  white-space: nowrap;
+  padding: .3rem .4rem;
+}
+
+.stepperGroup {
+  display: grid;
+  gap: .25rem;
+}
+.stepperGroup span:first-child {
+  font-size: .75rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  text-align: center;
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  min-height: 2.65rem;
+}
+.stepper button {
+  width: 2.35rem;
+  height: 2.6rem;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.stepper button:hover {
+  color: var(--ink);
+  background: #f1f4f6;
+}
+.stepper output {
+  min-width: 2.2rem;
+  text-align: center;
+  font-weight: 700;
+  font-size: .95rem;
+}
+
+.qRemove {
+  width: 2.5rem;
+  height: 2.65rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  color: var(--muted);
+}
+.qRemove:hover {
+  color: var(--red);
+  border-color: #e2c5c3;
+  background: #fff4f1;
+}
+
+.addTypeBtn {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 2.5rem;
+  padding: .4rem .85rem;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  font-size: .875rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.addTypeBtn:hover {
+  background: var(--ink);
+  color: white;
+}
+
+.createFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 1rem;
+  border-top: 1px dashed #a0aab2;
+}
+
+.blueprintCard {
+  position: sticky;
+  top: 1.5rem;
+  border: 1px solid #abb5ba;
+  background: var(--paper);
+  padding: 1.35rem 1.35rem 1.5rem;
+  box-shadow: 4px 4px 0 #c5ccd1;
+  display: grid;
+  gap: .95rem;
+}
+.blueprintCard h2 {
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -.025em;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: .5rem;
+}
+.blueprintStats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .75rem;
+  padding-block: .35rem;
+  border-bottom: 1px dashed var(--rule);
+}
+.blueprintStat {
+  display: grid;
+  gap: .15rem;
+}
+.blueprintStat span {
+  font-size: .72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  color: var(--muted);
+}
+.blueprintStat strong {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -.03em;
+}
+.blueprintRows {
+  display: grid;
+  gap: .45rem;
+  font-size: .875rem;
+}
+.blueprintRow {
+  display: flex;
+  justify-content: space-between;
+  gap: .6rem;
+  color: var(--muted);
+}
+.blueprintRow strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+.socketPill {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  font-size: .78rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.socketDot {
+  width: .55rem;
+  height: .55rem;
+  border-radius: 50%;
+  background: #d97706;
+}
+.socketDot[data-online="true"] {
+  background: #2f7d4a;
+}
+
+.draftingWrap {
+  max-width: 40rem;
+  margin: 2.5rem auto;
+}
+.draftingSheet {
+  --gutter: 2.75rem;
+  transform: none;
+  min-height: 22rem;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1rem;
+  padding: 2.2rem 2.2rem 2.2rem 4.1rem;
+}
+.draftingSheet h1 {
+  font-size: clamp(1.65rem, 3vw, 2.3rem);
+  font-weight: 800;
+  letter-spacing: -.035em;
+  line-height: 1.15;
+}
+.draftingSheet p {
+  color: var(--muted);
+  max-width: 28rem;
+  line-height: 1.6;
+}
+
+@media (max-width: 960px) {
+  .createLayout {
+    grid-template-columns: 1fr;
   }
-  .paperShadowWrap { filter: none; }
-  .agedShell { max-height: none; clip-path: none; box-shadow: none; background: #fffdf5; }
-  .agedShell::before, .agedToolbarActions { display: none; }
-  .agedScroll { overflow: visible; padding: 1rem; }
+  .blueprintCard {
+    position: static;
+  }
+}
+
+@media (max-width: 740px) {
+  .createSheet {
+    --gutter: 1.55rem;
+    padding: 1.35rem 1.15rem 1.5rem 2.3rem;
+  }
+  .createRow2 {
+    grid-template-columns: 1fr;
+  }
+  .qRow {
+    grid-template-columns: 1fr 1fr;
+  }
+  .qTypeWrap {
+    grid-column: 1 / -1;
+  }
+  .qRemove {
+    justify-self: end;
+    grid-column: 2;
+  }
+  .draftingSheet {
+    --gutter: 1.55rem;
+    padding: 1.75rem 1.25rem 1.75rem 2.35rem;
+  }
+}
+
+.printSheet {
+  display: none;
+}
+
+@media print {
+  .desk[data-printing-paper="true"] {
+    background: white;
+    min-height: 0;
+  }
+  .desk[data-printing-paper="true"] > .canvas,
+  .desk[data-printing-paper="true"] > .footer,
+  .desk[data-printing-paper="true"] .paperDialog,
+  .desk[data-printing-paper="true"] .paperDialog::backdrop {
+    display: none !important;
+  }
+  .desk[data-printing-paper="true"] > .printSheet {
+    display: block !important;
+    background: white;
+    color: #111;
+    width: 100%;
+    padding: 0;
+    margin: 0;
+  }
 }

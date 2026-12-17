@@ -12,10 +12,15 @@ interface WebSocketPayload {
   error?: string;
 }
 
-export const useAssignmentLifecycle = () => {
+interface LifecycleOptions {
+  redirectTo?: (assignmentId: string) => string;
+}
+
+export const useAssignmentLifecycle = (options?: LifecycleOptions) => {
   const router = useRouter();
   const store = useAssessmentStore();
   const { socket, connect } = useSocketStore();
+  const getDestination = options?.redirectTo ?? ((id: string) => '/dashboard/output/' + id);
 
   useEffect(() => {
     connect();
@@ -30,7 +35,7 @@ export const useAssignmentLifecycle = () => {
         if (payload.status === 'completed' && payload.data) {
           store.setResultData(payload.data);
           store.setJobStatus('success');
-          router.push('/dashboard/output/' + store.assignmentId);
+          router.push(getDestination(store.assignmentId));
         } else if (payload.status === 'failed') {
           store.setJobStatus('error', payload.error || 'An unexpected error occurred during generation.');
         }
@@ -52,11 +57,12 @@ export const useAssignmentLifecycle = () => {
     const controller = new AbortController();
 
     if (store.status === 'processing' && store.assignmentId) {
+      const assignmentId = store.assignmentId;
       const poll = async () => {
         let terminal = false;
         try {
           const { apiFetch } = require('@/lib/api');
-          const res = await apiFetch(`/api/assignments/${store.assignmentId}/result`, {
+          const res = await apiFetch(`/api/assignments/${assignmentId}/result`, {
             signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
           });
 
@@ -66,7 +72,7 @@ export const useAssignmentLifecycle = () => {
               terminal = true;
               store.setResultData(data.content);
               store.setJobStatus('success');
-              router.push('/dashboard/output/' + store.assignmentId);
+              router.push(getDestination(assignmentId));
             }
           } else if (res.status === 400) {
             // Check for failed generation

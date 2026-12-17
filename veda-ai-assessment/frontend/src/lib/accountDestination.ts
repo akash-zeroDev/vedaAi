@@ -4,7 +4,7 @@ export function accountDestination(value?: string | null) {
     const base = 'https://local.foolscap.invalid';
     const url = new URL(value, base);
     if (!value.startsWith('/') || url.origin !== base) return '/';
-    if (url.pathname === '/' || url.pathname.startsWith('/dashboard/') || url.pathname.startsWith('/toolkit/')) {
+    if (url.pathname === '/' || url.pathname === '/create' || url.pathname.startsWith('/dashboard/') || url.pathname.startsWith('/toolkit/')) {
       return url.pathname + url.search + url.hash;
     }
   } catch {

@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
+import { Printer, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { PaperSummary } from "@/lib/assignments";
 import AssessmentRenderer, { type Section } from "@/components/output/AssessmentRenderer";
+import StudentHeader from "@/components/output/StudentHeader";
 import { useSocketStore } from "@/store/useSocketStore";
 import styles from "./foolscap.module.css";
 
@@ -72,9 +74,10 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
   const [annotations, setAnnotations] = useState(true);
   const [drawing, setDrawing] = useState(false);
   const [marks, setMarks] = useState<string[]>([]);
+  const [printPaper, setPrintPaper] = useState<LoadedPaper | null>(null);
   const stroke = useRef(false);
   const sample = samples[selected];
-  const createHref = user ? "/dashboard/create" : "/auth?callbackUrl=%2Fdashboard%2Fcreate";
+  const createHref = user ? "/create" : "/auth?callbackUrl=%2Fcreate";
 
   function chooseSample(index: number) {
     selectSample(index);
@@ -96,7 +99,7 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
   }
 
   return (
-    <div className={styles.desk}>
+    <div className={styles.desk} data-printing-paper={printPaper ? "true" : undefined}>
       <div className={styles.canvas} id="top">
         <header className={styles.header}>
           <div className={styles.topline}>
@@ -107,19 +110,20 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
               <Account user={user} />
             </nav>
           </div>
-          <div className={styles.ledger}><span>THE ASSESSMENT DESK</span><span>Less prep. More possibility.</span></div>
+          <div className={styles.ledger}><span>AI QUESTION PAPER GENERATOR</span><span>Less prep. More teaching.</span></div>
         </header>
         <main>
           <section className={styles.hero} aria-labelledby="desk-heading">
             <div className={styles.heroCopy}>
               <p className={styles.kicker}>YOUR NEXT PAPER STARTS HERE</p>
-              <h1 id="desk-heading">A little paper.<br /><span>A lot of <em>possibility.</em></span></h1>
-              <p className={styles.intro}>Create, organize, and print classroom assessments. Start with a fresh sheet or pick up a draft.</p>
+              <h1 id="desk-heading">A topic in.<br /><span>A paper <em>out.</em></span></h1>
+              <p className={styles.intro}>Turn any topic or chapter into a complete question paper, with sections, marks and an answer key. Edit it, then print.</p>
               <div className={styles.actions}>
-                <Link href={createHref} className={styles.primary}>Create an assessment <span aria-hidden="true">+</span></Link>
-                <button type="button" className={styles.secondary} onClick={() => { setAnnotations(true); setReplay(value => value + 1); }}>Replay pencil demo</button>
+                <Link href={createHref} className={styles.primary}>Generate a paper <span aria-hidden="true">+</span></Link>
+                <button type="button" className={styles.secondary} onClick={() => { setAnnotations(true); setReplay(value => value + 1); }}>Watch the demo</button>
               </div>
-              <a className={styles.browse} href="#papers">{user ? "Browse your papers" : "Log in to see your assignments"}</a>
+              <p className={styles.trustLine}>Free in early access · 2 papers a day · No card needed</p>
+              <a className={styles.browse} href="#papers">{user ? "Open my papers" : "Log in to see your assignments"}</a>
               <div className={styles.subjects} role="group" aria-label="Sample subject">
                 <span>Sample papers</span>
                 {samples.map((item, index) => <button type="button" key={item.subject} aria-pressed={selected === index} onClick={() => chooseSample(index)}>{item.subject}</button>)}
@@ -156,10 +160,23 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
             </div>
           </section>
           <div className={styles.tear} aria-hidden="true" />
-          <PaperFile signedIn={!!user} user={user} createHref={createHref} initialPapers={initialPapers} />
+          <PaperFile signedIn={!!user} user={user} createHref={createHref} initialPapers={initialPapers} onPrintPaperChange={setPrintPaper} />
         </main>
       </div>
       <footer className={styles.footer}><Wordmark /><a href="#top">Back to Writing Desk</a></footer>
+      {printPaper && (
+        <div className={styles.printSheet}>
+          <StudentHeader
+            totalMarks={printPaper.totalMarks}
+            schoolName={user?.schoolName || undefined}
+            className={user?.className || undefined}
+            assignmentTitle={printPaper.title}
+          />
+          <div className="mt-6">
+            <AssessmentRenderer data={printPaper.sections} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -209,8 +226,8 @@ async function fetchPaperResult(paper: Paper, signal: AbortSignal): Promise<Load
   };
 }
 
-function PaperFile({ signedIn, user, createHref, initialPapers }: {
-  signedIn: boolean; user: Profile | null; createHref: string; initialPapers?: Paper[];
+function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChange }: {
+  signedIn: boolean; user: Profile | null; createHref: string; initialPapers?: Paper[]; onPrintPaperChange: (paper: LoadedPaper | null) => void;
 }) {
   const [papers, setPapers] = useState<Paper[]>(() => initialPapers ?? []);
   const [query, setQuery] = useState("");
@@ -227,6 +244,8 @@ function PaperFile({ signedIn, user, createHref, initialPapers }: {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
   const pressedOutsideRef = useRef(false);
+  const printingRef = useRef(false);
+  const autoOpenedRef = useRef(false);
   const search = query.trim().toLowerCase();
   const matchingPapers = papers.filter(paper => {
     const status = paper.status ?? "completed";
@@ -292,6 +311,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers }: {
   };
 
   const closePaper = () => {
+    printingRef.current = false;
     fetchAbortRef.current?.abort();
     if (dialogRef.current?.open) {
       dialogRef.current.close();
@@ -299,10 +319,35 @@ function PaperFile({ signedIn, user, createHref, initialPapers }: {
   };
 
   const handleDialogClose = () => {
+    if (printingRef.current) return;
     fetchAbortRef.current?.abort();
     setOpenedPaper(null);
     setModalStatus("idle");
     setModalError(null);
+  };
+
+  const handlePrint = () => {
+    const dialog = dialogRef.current;
+    if (!dialog) {
+      window.print();
+      return;
+    }
+    printingRef.current = true;
+    if (dialog.open) dialog.close();
+    const restore = () => {
+      window.removeEventListener("afterprint", restore);
+      if (printingRef.current) {
+        printingRef.current = false;
+        if (dialog.isConnected && !dialog.open) {
+          dialog.showModal();
+        }
+      }
+    };
+    window.addEventListener("afterprint", restore, { once: true });
+    requestAnimationFrame(() => {
+      window.print();
+      setTimeout(restore, 0);
+    });
   };
 
   const isOutsideDialog = (event: PointerEvent<HTMLDialogElement>, dialog: HTMLDialogElement) => {
@@ -324,6 +369,25 @@ function PaperFile({ signedIn, user, createHref, initialPapers }: {
   };
 
   const openedResult = openedPaper ? loadedPapers[openedPaper._id] : undefined;
+
+  useEffect(() => {
+    onPrintPaperChange(modalStatus === "ready" && openedResult ? openedResult : null);
+  }, [modalStatus, openedResult, onPrintPaperChange]);
+
+  useEffect(() => {
+    if (!signedIn || autoOpenedRef.current) return;
+    const targetId = new URLSearchParams(window.location.search).get("paper");
+    if (!targetId) return;
+    autoOpenedRef.current = true;
+    setPaperId(targetId);
+    const match = papers.find(paper => paper._id === targetId) ?? {
+      _id: targetId,
+      title: "Assessment Paper",
+      status: "completed" as const,
+    };
+    void openPaper(match);
+    window.history.replaceState(null, "", "/#papers");
+  }, [signedIn, papers]);
 
   return (
     <section id="papers" className={styles.archive} aria-labelledby="paper-file-title">
@@ -396,12 +460,14 @@ function PaperFile({ signedIn, user, createHref, initialPapers }: {
               <span className={styles.agedBadge}>FOOLSCAP · ARCHIVE PAPER</span>
               <div className={styles.agedToolbarActions}>
                 {modalStatus === "ready" && openedResult && (
-                  <button type="button" className={styles.agedBtn} onClick={() => window.print()}>
-                    Print
+                  <button type="button" className={styles.agedBtn} onClick={handlePrint} aria-label="Print paper" title="Print paper">
+                    <Printer size={14} strokeWidth={2.2} aria-hidden="true" />
+                    <span>Print</span>
                   </button>
                 )}
-                <button type="button" className={styles.agedClose} onClick={closePaper} autoFocus>
-                  Close
+                <button type="button" className={styles.agedClose} onClick={closePaper} aria-label="Close paper" title="Close (Esc)" autoFocus>
+                  <X size={14} strokeWidth={2.5} aria-hidden="true" />
+                  <span>Close</span>
                 </button>
               </div>
             </header>

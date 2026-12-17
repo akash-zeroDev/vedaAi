@@ -98,7 +98,7 @@ export default function DashboardPage() {
           onClick={() => {
             store.resetForm();
             setIsNavigatingToCreate(true);
-            router.push('/dashboard/create');
+            router.push('/create');
           }}
           disabled={isNavigatingToCreate}
           className="hidden md:flex items-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-medium rounded-full transition-colors shadow-sm disabled:opacity-50"
@@ -191,7 +191,7 @@ export default function DashboardPage() {
                 onClick={() => {
                   store.resetForm();
                   setIsNavigatingToCreate(true);
-                  router.push('/dashboard/create');
+                  router.push('/create');
                 }}
                 disabled={isNavigatingToCreate}
                 className="pointer-events-auto flex flex-row items-center justify-center gap-[8px] px-[24px] py-[14px] bg-[#181818] rounded-[100px] text-white shadow-lg transition-transform hover:scale-105 disabled:opacity-50"
