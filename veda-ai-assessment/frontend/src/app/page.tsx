@@ -20,7 +20,17 @@ export default async function HomePage() {
 
   return (
     <WritingDesk
-      user={user ? { name: user.name, email: user.email, image: user.image } : null}
+      user={
+        user
+          ? {
+              name: user.name,
+              email: user.email,
+              image: user.image,
+              schoolName: user.schoolName,
+              className: (user as { className?: string | null }).className ?? null,
+            }
+          : null
+      }
       initialPapers={initialPapers}
     />
   );

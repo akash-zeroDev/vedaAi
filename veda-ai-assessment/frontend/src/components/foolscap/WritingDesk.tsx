@@ -6,11 +6,24 @@ import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import type { PaperSummary } from "@/lib/assignments";
+import AssessmentRenderer, { type Section } from "@/components/output/AssessmentRenderer";
 import { useSocketStore } from "@/store/useSocketStore";
 import styles from "./foolscap.module.css";
 
-type Profile = { name?: string | null; email?: string | null; image?: string | null };
+type Profile = {
+  name?: string | null;
+  email?: string | null;
+  image?: string | null;
+  schoolName?: string | null;
+  className?: string | null;
+};
 type Paper = PaperSummary;
+type LoadedPaper = {
+  sections: Section[];
+  title: string;
+  totalMarks?: number;
+  createdAt?: string;
+};
 
 const samples = [
   { subject: "Biology", level: "Class X", title: "Photosynthesis & Respiration", marks: 40, question: "Explain how guard cells regulate stomatal opening during daylight, and describe the role of chlorophyll in photosynthesis.", sketch: "6CO₂ + 6H₂O  →  C₆H₁₂O₆ + 6O₂", note: "Show the link between light and gas exchange." },
@@ -143,7 +156,7 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
             </div>
           </section>
           <div className={styles.tear} aria-hidden="true" />
-          <PaperFile signedIn={!!user} createHref={createHref} initialPapers={initialPapers} />
+          <PaperFile signedIn={!!user} user={user} createHref={createHref} initialPapers={initialPapers} />
         </main>
       </div>
       <footer className={styles.footer}><Wordmark /><a href="#top">Back to Writing Desk</a></footer>
@@ -169,8 +182,35 @@ async function fetchPapers(signal: AbortSignal): Promise<Paper[]> {
   return data;
 }
 
-function PaperFile({ signedIn, createHref, initialPapers }: {
-  signedIn: boolean; createHref: string; initialPapers?: Paper[];
+async function fetchPaperResult(paper: Paper, signal: AbortSignal): Promise<LoadedPaper> {
+  let response: Response | null = null;
+  try {
+    response = await apiFetch(`/api/assignments/${paper._id}/result`, { signal });
+  } catch (err) {
+    if (signal.aborted) throw err;
+  }
+
+  if (!response || (!response.ok && response.status >= 500)) {
+    response = await fetch(`/api/assignments/local/${paper._id}/result`, { cache: "no-store", signal });
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || data.message || "Could not open this assignment.");
+  }
+
+  const rawContent = data.content ?? data;
+  const sections: Section[] = Array.isArray(rawContent) ? rawContent : rawContent?.sections ?? [];
+  return {
+    sections,
+    title: data.assignment?.title || paper.title,
+    totalMarks: data.assignment?.totalMarks ?? paper.totalMarks,
+    createdAt: data.assignment?.createdAt ?? paper.createdAt,
+  };
+}
+
+function PaperFile({ signedIn, user, createHref, initialPapers }: {
+  signedIn: boolean; user: Profile | null; createHref: string; initialPapers?: Paper[];
 }) {
   const [papers, setPapers] = useState<Paper[]>(() => initialPapers ?? []);
   const [query, setQuery] = useState("");
@@ -180,6 +220,13 @@ function PaperFile({ signedIn, createHref, initialPapers }: {
   );
   const [loadCount, setLoadCount] = useState(0);
   const [paperId, setPaperId] = useState("");
+  const [openedPaper, setOpenedPaper] = useState<Paper | null>(null);
+  const [modalStatus, setModalStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [loadedPapers, setLoadedPapers] = useState<Record<string, LoadedPaper>>({});
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  const pressedOutsideRef = useRef(false);
   const search = query.trim().toLowerCase();
   const matchingPapers = papers.filter(paper => {
     const status = paper.status ?? "completed";
@@ -203,6 +250,80 @@ function PaperFile({ signedIn, createHref, initialPapers }: {
       });
     return () => controller.abort();
   }, [signedIn, loadCount, initialPapers]);
+
+  useEffect(() => {
+    return () => {
+      fetchAbortRef.current?.abort();
+    };
+  }, []);
+
+  const openPaper = async (paper: Paper) => {
+    fetchAbortRef.current?.abort();
+    setOpenedPaper(paper);
+    setModalError(null);
+
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
+
+    if (loadedPapers[paper._id]) {
+      setModalStatus("ready");
+      return;
+    }
+
+    setModalStatus("loading");
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
+    try {
+      const result = await fetchPaperResult(
+        paper,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+      );
+      if (controller.signal.aborted) return;
+      setLoadedPapers(prev => ({ ...prev, [paper._id]: result }));
+      setModalStatus("ready");
+    } catch (err: any) {
+      if (controller.signal.aborted) return;
+      setModalError(err?.message || "Could not open this assignment.");
+      setModalStatus("error");
+    }
+  };
+
+  const closePaper = () => {
+    fetchAbortRef.current?.abort();
+    if (dialogRef.current?.open) {
+      dialogRef.current.close();
+    }
+  };
+
+  const handleDialogClose = () => {
+    fetchAbortRef.current?.abort();
+    setOpenedPaper(null);
+    setModalStatus("idle");
+    setModalError(null);
+  };
+
+  const isOutsideDialog = (event: PointerEvent<HTMLDialogElement>, dialog: HTMLDialogElement) => {
+    const rect = dialog.getBoundingClientRect();
+    return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+  };
+
+  const handleDialogPointerDown = (event: PointerEvent<HTMLDialogElement>) => {
+    if ("closedBy" in HTMLDialogElement.prototype) return;
+    pressedOutsideRef.current = isOutsideDialog(event, event.currentTarget);
+  };
+
+  const handleDialogPointerUp = (event: PointerEvent<HTMLDialogElement>) => {
+    if ("closedBy" in HTMLDialogElement.prototype) return;
+    if (pressedOutsideRef.current && isOutsideDialog(event, event.currentTarget)) {
+      closePaper();
+    }
+    pressedOutsideRef.current = false;
+  };
+
+  const openedResult = openedPaper ? loadedPapers[openedPaper._id] : undefined;
 
   return (
     <section id="papers" className={styles.archive} aria-labelledby="paper-file-title">
@@ -247,7 +368,11 @@ function PaperFile({ signedIn, createHref, initialPapers }: {
                     {(active.totalQuestions !== undefined || active.totalMarks !== undefined) && (
                       <p>{active.totalQuestions ?? 0} questions · {active.totalMarks ?? 0} marks</p>
                     )}
-                    {(active.status === "completed" || active.status === "failed" || !active.status) && <Link className={styles.secondary} href={`/dashboard/output/${active._id}`}>Open paper</Link>}
+                    {(active.status === "completed" || active.status === "failed" || !active.status) && (
+                      <button type="button" className={styles.secondary} onClick={() => void openPaper(active)}>
+                        Open paper
+                      </button>
+                    )}
                   </article>
                 ) : null}
               </div>
@@ -255,6 +380,79 @@ function PaperFile({ signedIn, createHref, initialPapers }: {
           )}
         </div>
       </div>
+
+      <dialog
+        ref={dialogRef}
+        closedby="any"
+        aria-labelledby="paper-modal-title"
+        className={styles.paperDialog}
+        onClose={handleDialogClose}
+        onPointerDown={handleDialogPointerDown}
+        onPointerUp={handleDialogPointerUp}
+      >
+        <div className={styles.paperShadowWrap}>
+          <article className={styles.agedShell}>
+            <header className={styles.agedToolbar}>
+              <span className={styles.agedBadge}>FOOLSCAP · ARCHIVE PAPER</span>
+              <div className={styles.agedToolbarActions}>
+                {modalStatus === "ready" && openedResult && (
+                  <button type="button" className={styles.agedBtn} onClick={() => window.print()}>
+                    Print
+                  </button>
+                )}
+                <button type="button" className={styles.agedClose} onClick={closePaper} autoFocus>
+                  Close
+                </button>
+              </div>
+            </header>
+
+            <div className={styles.agedScroll}>
+              <div className={styles.agedHead}>
+                <p className={styles.agedSchool}>{user?.schoolName || "The Assessment Desk"}</p>
+                <h1 id="paper-modal-title" className={styles.agedTitle}>
+                  {openedResult?.title || openedPaper?.title || "Assessment Paper"}
+                </h1>
+                <div className={styles.agedMetaRow}>
+                  <span>{user?.className ? `Class: ${user.className}` : "Assessment Sheet"}</span>
+                  <span>
+                    {(openedResult?.createdAt || openedPaper?.createdAt)
+                      ? paperDate.format(new Date((openedResult?.createdAt || openedPaper?.createdAt)!))
+                      : "Dated Copy"}
+                  </span>
+                  <span>
+                    Maximum Marks: {openedResult?.totalMarks ?? openedPaper?.totalMarks ?? "—"}
+                  </span>
+                </div>
+              </div>
+
+              {modalStatus === "loading" && (
+                <p className={styles.agedStatusNote} role="status">
+                  Pulling paper from the file…
+                </p>
+              )}
+
+              {modalStatus === "error" && (
+                <div className={styles.agedError} role="alert">
+                  <p>{modalError || "Could not open this assignment."}</p>
+                  {openedPaper && (
+                    <button type="button" className={styles.agedBtn} onClick={() => void openPaper(openedPaper)}>
+                      Try again
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {modalStatus === "ready" && openedResult && (
+                openedResult.sections.length > 0 ? (
+                  <AssessmentRenderer data={openedResult.sections} variant="vintage" />
+                ) : (
+                  <p className={styles.agedStatusNote}>No questions found in this paper.</p>
+                )
+              )}
+            </div>
+          </article>
+        </div>
+      </dialog>
     </section>
   );
 }
