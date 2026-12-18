@@ -36,7 +36,7 @@ const samples = [
 const paperDate = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 
 export function Wordmark() {
-  return <Link href="/" className={styles.wordmark} aria-label="Foolscap home">foolscap<span>.</span></Link>;
+  return <Link href="/" className={styles.wordmark} aria-label="Graphite home">graphite<span>.</span></Link>;
 }
 
 function Account({ user }: { user: Profile | null }) {
@@ -133,7 +133,7 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
               <div className={styles.stack}>
                 <article className={styles.sheet} aria-label={`Sample assessment, ${sample.subject}`}>
                   <div className={styles.holes} aria-hidden="true" />
-                  <header className={styles.sheetHeader}><span>FOOLSCAP / ASSESSMENT</span><span>1 HOUR &nbsp; · &nbsp; {sample.marks} MARKS</span></header>
+                  <header className={styles.sheetHeader}><span>GRAPHITE / ASSESSMENT</span><span>1 HOUR &nbsp; · &nbsp; {sample.marks} MARKS</span></header>
                   <p className={styles.kicker}>{sample.subject} · {sample.level}</p>
                   <h2>{sample.title}</h2>
                   <div className={styles.sheetMeta}><span>Section A — Structured Questions</span><span>Answer in ink</span></div>
@@ -142,7 +142,7 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
                     <p>{sample.sketch}</p>
                     {annotations && <div key={replay} className={styles.annotation}><span aria-hidden="true">✓</span>{sample.note}</div>}
                   </div>
-                  <div className={styles.sheetFooter}><span>Foolscap Ruled Sheet</span><span className={styles.stamp}>READY TO PRINT</span></div>
+                  <div className={styles.sheetFooter}><span>Graphite Ruled Sheet</span><span className={styles.stamp}>READY TO PRINT</span></div>
                   <svg className={styles.drawing} data-active={drawing} viewBox="0 0 500 380" preserveAspectRatio="none" aria-hidden="true"
                     onPointerDown={event => mark(event, true)} onPointerMove={event => mark(event, false)}
                     onPointerUp={() => { stroke.current = false; }} onPointerCancel={() => { stroke.current = false; }}>
@@ -457,7 +457,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
         <div className={styles.paperShadowWrap}>
           <article className={styles.agedShell}>
             <header className={styles.agedToolbar}>
-              <span className={styles.agedBadge}>FOOLSCAP · ARCHIVE PAPER</span>
+              <span className={styles.agedBadge}>GRAPHITE · ARCHIVE PAPER</span>
               <div className={styles.agedToolbarActions}>
                 {modalStatus === "ready" && openedResult && (
                   <button type="button" className={styles.agedBtn} onClick={handlePrint} aria-label="Print paper" title="Print paper">

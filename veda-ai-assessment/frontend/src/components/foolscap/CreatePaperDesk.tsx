@@ -131,7 +131,7 @@ export function CreatePaperDesk() {
                 <article className={`${styles.sheet} ${styles.draftingSheet}`} aria-live="polite">
                   <div className={styles.holes} aria-hidden="true" />
                   <header className={styles.sheetHeader}>
-                    <span>FOOLSCAP / DRAFTING</span>
+                    <span>GRAPHITE / DRAFTING</span>
                     <span>
                       {totalQuestions} QUESTIONS &nbsp;·&nbsp; {totalMarks} MARKS
                     </span>
@@ -158,7 +158,7 @@ export function CreatePaperDesk() {
                 <article className={`${styles.sheet} ${styles.createSheet}`} aria-labelledby="create-paper-heading">
                   <div className={styles.holes} aria-hidden="true" />
                   <header className={styles.sheetHeader}>
-                    <span>FOOLSCAP / NEW ASSESSMENT</span>
+                    <span>GRAPHITE / NEW ASSESSMENT</span>
                     <span>
                       {totalQuestions} QUESTIONS &nbsp;·&nbsp; {totalMarks} MARKS
                     </span>

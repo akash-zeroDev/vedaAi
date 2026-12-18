@@ -79,7 +79,7 @@ function AuthContent() {
       <div className={styles.stack}>
         <article key={String(register)} className={`${styles.sheet} ${styles.authSheet}`} aria-labelledby="account-heading">
           <div className={styles.holes} aria-hidden="true" />
-          <div className={styles.sheetHeader}>FOOLSCAP / PERSONAL COPY</div>
+          <div className={styles.sheetHeader}>GRAPHITE / PERSONAL COPY</div>
           <header>
             <h2 id="account-heading">{register ? "Create your account." : "Pick up your pencil."}</h2>
             <p>{register ? "A fresh page, with your name on it." : "Sign in to your Writing Desk."}</p>

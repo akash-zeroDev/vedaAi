@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Foolscap — The Assessment Desk",
+  title: "Graphite — The Assessment Desk",
   description: "Create, organize, and print classroom assessments.",
 };
 
