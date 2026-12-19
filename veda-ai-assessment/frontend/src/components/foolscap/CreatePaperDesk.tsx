@@ -142,6 +142,19 @@ export function CreatePaperDesk() {
                     {title.trim() ? `“${title.trim()}” — ` : ""}
                     This usually takes 10–15 seconds. Keep this sheet open and we’ll open your paper as soon as it’s ready.
                   </p>
+                  <div className={styles.draftStage} aria-hidden="true">
+                    <svg className={styles.draftStroke} viewBox="0 0 220 18" fill="none">
+                      <path
+                        d="M2 13 C 10 4, 16 14, 24 8 C 32 3, 38 14, 47 9 C 56 4, 62 14, 71 8 C 80 3, 87 14, 96 9 C 105 4, 112 14, 121 8 C 130 4, 137 14, 146 9 C 155 4, 163 14, 172 8 C 181 4, 189 14, 198 9 C 206 5, 212 13, 218 10"
+                        stroke="currentColor"
+                        strokeWidth="2.1"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    <div className={styles.draftPencil}>
+                      <span className={styles.draftPencilBody} />
+                    </div>
+                  </div>
                   <div className={styles.actions}>
                     <button type="button" className={styles.secondary} onClick={handleCancelDraft}>
                       Cancel drafting
@@ -149,7 +162,6 @@ export function CreatePaperDesk() {
                   </div>
                 </article>
                 <span className={styles.clip} aria-hidden="true" />
-                <span className={styles.pencil} aria-hidden="true" />
               </div>
             </div>
           ) : (
