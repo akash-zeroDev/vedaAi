@@ -57,8 +57,6 @@ function Account({ user }: { user: Profile | null }) {
       <div className={styles.accountPanel}>
         <strong>{label}</strong>
         {user.email && user.email !== label && <span>{user.email}</span>}
-        <Link href="/dashboard/toolkit">AI Teacher’s Toolkit</Link>
-        <Link href="/dashboard/settings">Account settings</Link>
         <button type="button" onClick={() => {
           useSocketStore.getState().disconnect();
           void signOut({ callbackUrl: "/" });

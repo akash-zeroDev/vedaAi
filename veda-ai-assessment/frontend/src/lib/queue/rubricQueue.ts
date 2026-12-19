@@ -1,16 +1,8 @@
 import { Queue, Worker, Job } from 'bullmq';
-import Redis from 'ioredis';
 import Rubric from '../models/Rubric';
 import { connectToDatabase } from '../mongoose';
 import { generateAIContent } from '../llmRouter';
-
-const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
-
-const connection = new Redis(REDIS_URL, {
-  maxRetriesPerRequest: null,
-});
-
-export const rubricQueue = new Queue('rubric-generation', { connection });
+import { getQueueConnection } from './redisConnection';
 
 const runGeminiRubricGeneration = async (assignmentDescription: string) => {
   const prompt = `You are an expert educator. Create a comprehensive grading rubric for the following assignment.
@@ -61,39 +53,55 @@ const runGeminiRubricGeneration = async (assignmentDescription: string) => {
   }
 };
 
-// Initialize worker (will start automatically upon import)
-export const rubricWorker = new Worker(
-  'rubric-generation',
-  async (job: Job) => {
-    const { rubricId, assignmentDescription } = job.data;
-    console.log(`[Worker] Processing rubric generation for ID: ${rubricId}`);
+const globalForRubric = globalThis as unknown as {
+  rubricQueue?: Queue;
+  rubricWorker?: Worker;
+};
 
-    try {
-      await connectToDatabase();
+export function getRubricQueue(): Queue {
+  const connection = getQueueConnection() as any;
 
-      // 3. Update to PROCESSING
-      await Rubric.findByIdAndUpdate(rubricId, { status: 'PROCESSING' });
+  if (!globalForRubric.rubricWorker) {
+    globalForRubric.rubricWorker = new Worker(
+      'rubric-generation',
+      async (job: Job) => {
+        const { rubricId, assignmentDescription } = job.data;
+        console.log(`[Worker] Processing rubric generation for ID: ${rubricId}`);
 
-      // 4. Generate Rubric using Gemini
-      console.log(`[Worker] Generating rubric using Gemini for assignment: ${assignmentDescription.substring(0, 50)}...`);
-      const { rubricData: generatedRubricData, tokenUsage } = await runGeminiRubricGeneration(assignmentDescription);
+        try {
+          await connectToDatabase();
 
-      // 5. Save Rubric to MongoDB and mark COMPLETED
-      await Rubric.findByIdAndUpdate(rubricId, {
-        status: 'COMPLETED',
-        criteria: generatedRubricData,
-        tokenUsage,
-      });
+          // 3. Update to PROCESSING
+          await Rubric.findByIdAndUpdate(rubricId, { status: 'PROCESSING' });
 
-      console.log(`[Worker] Finished rubric generation for ID: ${rubricId}`);
-      return { success: true, rubricId };
-    } catch (error) {
-      console.error(`[Worker] Failed rubric generation for ID: ${rubricId}`, error);
-      
-      await connectToDatabase();
-      await Rubric.findByIdAndUpdate(rubricId, { status: 'FAILED' });
-      throw error;
-    }
-  },
-  { connection }
-);
+          // 4. Generate Rubric using Gemini
+          console.log(`[Worker] Generating rubric using Gemini for assignment: ${assignmentDescription.substring(0, 50)}...`);
+          const { rubricData: generatedRubricData, tokenUsage } = await runGeminiRubricGeneration(assignmentDescription);
+
+          // 5. Save Rubric to MongoDB and mark COMPLETED
+          await Rubric.findByIdAndUpdate(rubricId, {
+            status: 'COMPLETED',
+            criteria: generatedRubricData,
+            tokenUsage,
+          });
+
+          console.log(`[Worker] Finished rubric generation for ID: ${rubricId}`);
+          return { success: true, rubricId };
+        } catch (error) {
+          console.error(`[Worker] Failed rubric generation for ID: ${rubricId}`, error);
+
+          await connectToDatabase();
+          await Rubric.findByIdAndUpdate(rubricId, { status: 'FAILED' });
+          throw error;
+        }
+      },
+      { connection }
+    );
+  }
+
+  if (!globalForRubric.rubricQueue) {
+    globalForRubric.rubricQueue = new Queue('rubric-generation', { connection });
+  }
+
+  return globalForRubric.rubricQueue;
+}

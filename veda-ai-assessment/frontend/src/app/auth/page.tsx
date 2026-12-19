@@ -13,6 +13,7 @@ function AuthContent() {
   const params = useSearchParams();
   const register = params.get("mode") === "register";
   const destination = accountDestination(params.get("callbackUrl"));
+  const target = register ? "/" : destination;
   const destinationQuery = `callbackUrl=${encodeURIComponent(destination)}`;
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -48,11 +49,11 @@ function AuthContent() {
           throw new Error(data.message || "We couldn’t create your account.");
         }
       }
-      const result = await signIn("credentials", { email, password, callbackUrl: destination, redirect: false });
+      const result = await signIn("credentials", { email, password, callbackUrl: target, redirect: false });
       if (!result?.ok || result.error) {
         throw new Error(register ? "Your account was created. Use the Sign in tab to continue." : "Check your email and password and try again.");
       }
-      window.location.assign(destination);
+      window.location.assign(target);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Something went wrong. Try again.");
       setBusy(false);
@@ -63,7 +64,7 @@ function AuthContent() {
     setBusy(true);
     setError("");
     try {
-      await signIn(provider, { callbackUrl: destination });
+      await signIn(provider, { callbackUrl: target });
     } catch {
       setError("Couldn’t connect to the sign-in provider. Try again.");
       setBusy(false);

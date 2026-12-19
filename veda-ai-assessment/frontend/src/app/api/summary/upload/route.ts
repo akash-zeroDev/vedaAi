@@ -4,9 +4,7 @@ import { authOptions } from '@/lib/authOptions';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { connectToDatabase } from '@/lib/mongoose';
 import Summary from '@/lib/models/Summary';
-import { summaryQueue } from '@/lib/queue/summaryQueue';
-// Ensure worker initializes in this process
-import '@/lib/queue/summaryQueue';
+import { getSummaryQueue } from '@/lib/queue/summaryQueue';
 
 const s3Client = new S3Client({
   region: process.env.AWS_REGION || 'us-east-1',
@@ -68,7 +66,7 @@ export async function POST(req: Request) {
     });
 
     // 2. Enqueue Job with the S3 key
-    await summaryQueue.add('generate-summary', {
+    await getSummaryQueue().add('generate-summary', {
       summaryId: summary._id.toString(),
       fileUrl: s3Key,       // ← Real S3 key passed to the worker
     });

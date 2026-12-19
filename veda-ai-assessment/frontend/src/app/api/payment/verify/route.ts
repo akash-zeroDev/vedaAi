@@ -9,7 +9,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Missing payment signature details' }, { status: 400 });
     }
 
-    const key_secret = process.env.RAZORPAY_KEY_SECRET as string;
+    const key_secret = process.env.RAZORPAY_KEY_SECRET;
+    if (!key_secret) {
+      return NextResponse.json({ success: false, error: 'Payment service is not configured.' }, { status: 503 });
+    }
 
     const generatedSignature = crypto
       .createHmac('sha256', key_secret)

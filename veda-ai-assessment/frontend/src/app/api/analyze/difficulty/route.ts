@@ -3,8 +3,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/authOptions';
 import { connectToDatabase } from '@/lib/mongoose';
 import Analysis from '@/lib/models/Analysis';
-import { analysisQueue } from '@/lib/queue/analysisQueue';
-import '@/lib/queue/analysisQueue';
+import { getAnalysisQueue } from '@/lib/queue/analysisQueue';
 
 export async function POST(request: Request) {
   try {
@@ -32,7 +31,7 @@ export async function POST(request: Request) {
     });
 
     // Add to BullMQ
-    await analysisQueue.add('analyze-difficulty', {
+    await getAnalysisQueue().add('analyze-difficulty', {
       analysisId: analysisDoc._id,
       questions: questions || [],
       s3Key: s3Key || null,

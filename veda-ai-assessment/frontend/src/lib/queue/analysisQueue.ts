@@ -1,18 +1,10 @@
 import { Queue, Worker, Job } from 'bullmq';
-import Redis from 'ioredis';
 import Analysis from '../models/Analysis';
 import { connectToDatabase } from '../mongoose';
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
 const { PDFParse } = require('pdf-parse');
 import { generateAIContent } from '../llmRouter';
-
-const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
-
-const connection = new Redis(REDIS_URL, {
-  maxRetriesPerRequest: null,
-});
-
-export const analysisQueue = new Queue('analysisQueue', { connection });
+import { getQueueConnection } from './redisConnection';
 
 const s3Client = new S3Client({
   region: process.env.AWS_REGION || 'us-east-1',
@@ -94,104 +86,117 @@ const runGeminiAnalysis = async (rawText: string) => {
 };
 
 // Prevent duplicate workers during Next.js hot-reloading
-const globalForWorker = global as unknown as { analysisWorker: Worker };
+const globalForWorker = global as unknown as {
+  analysisQueue?: Queue;
+  analysisWorker?: Worker;
+};
 
-const worker = globalForWorker.analysisWorker || new Worker(
-  'analysisQueue',
-  async (job: Job) => {
-    const { analysisId, questions, s3Key } = job.data;
+export function getAnalysisQueue(): Queue {
+  const connection = getQueueConnection() as any;
 
-    try {
-      await connectToDatabase();
-      
-      // Mark as PROCESSING
-      await Analysis.findByIdAndUpdate(analysisId, { status: 'PROCESSING' });
+  if (!globalForWorker.analysisWorker) {
+    const worker = new Worker(
+      'analysisQueue',
+      async (job: Job) => {
+        const { analysisId, questions, s3Key } = job.data;
 
-      let rawText = '';
-      if (questions && questions.length > 0) {
-        rawText = questions.join('\n\n');
-      }
+        try {
+          await connectToDatabase();
 
-      // If an S3 Key is provided, download and parse the PDF
-      if (s3Key) {
-        console.log(`Downloading document from S3: ${s3Key}`);
-        const getObjectCmd = new GetObjectCommand({
-          Bucket: process.env.AWS_S3_BUCKET_NAME,
-          Key: s3Key,
-        });
+          // Mark as PROCESSING
+          await Analysis.findByIdAndUpdate(analysisId, { status: 'PROCESSING' });
 
-        const response = await s3Client.send(getObjectCmd);
-        
-        if (response.Body) {
-          const byteArray = await response.Body.transformToByteArray();
-          const buffer = Buffer.from(byteArray);
-          
-          console.log(`Parsing PDF document (Size: ${buffer.length} bytes)...`);
-          
-          if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
-            throw new Error("Downloaded S3 file is not a valid buffer or is empty");
+          let rawText = '';
+          if (questions && questions.length > 0) {
+            rawText = questions.join('\n\n');
           }
 
-          // pdf-parse v2 exact API: pass buffer as { data: buffer } to constructor
-          const parser = new PDFParse({ data: buffer });
-          const pdfData = await parser.getText();
-          await parser.destroy();
-          rawText = pdfData.text;
+          // If an S3 Key is provided, download and parse the PDF
+          if (s3Key) {
+            console.log(`Downloading document from S3: ${s3Key}`);
+            const getObjectCmd = new GetObjectCommand({
+              Bucket: process.env.AWS_S3_BUCKET_NAME,
+              Key: s3Key,
+            });
+
+            const response = await s3Client.send(getObjectCmd);
+
+            if (response.Body) {
+              const byteArray = await response.Body.transformToByteArray();
+              const buffer = Buffer.from(byteArray);
+
+              console.log(`Parsing PDF document (Size: ${buffer.length} bytes)...`);
+
+              if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+                throw new Error("Downloaded S3 file is not a valid buffer or is empty");
+              }
+
+              // pdf-parse v2 exact API: pass buffer as { data: buffer } to constructor
+              const parser = new PDFParse({ data: buffer });
+              const pdfData = await parser.getText();
+              await parser.destroy();
+              rawText = pdfData.text;
+            }
+          }
+
+          if (!rawText || rawText.trim() === '') {
+            throw new Error('No questions or readable text found to analyze. Document may be empty or unreadable.');
+          }
+
+          // 1. Intelligent Classification & Analysis via Gemini
+          const { analyzedQuestions, tokenUsage } = await runGeminiAnalysis(rawText);
+
+          // Calculate stats
+          let totalScore = 0;
+          let easyCount = 0;
+          let mediumCount = 0;
+          let hardCount = 0;
+
+          for (const q of analyzedQuestions) {
+            totalScore += q.calculatedScore;
+            if (q.category === 'Easy') easyCount++;
+            else if (q.category === 'Medium') mediumCount++;
+            else if (q.category === 'Hard') hardCount++;
+          }
+
+          const averageScore = analyzedQuestions.length > 0 ? Number((totalScore / analyzedQuestions.length).toFixed(1)) : 0;
+
+          const overallStats = {
+            averageScore,
+            easyCount,
+            mediumCount,
+            hardCount,
+          };
+
+          // Save results
+          await Analysis.findByIdAndUpdate(analysisId, {
+            status: 'COMPLETED',
+            overallStats,
+            analyzedQuestions,
+            tokenUsage,
+          });
+
+          console.log(`Analysis job ${job.id} completed successfully for document ${analysisId}.`);
+        } catch (error) {
+          console.error(`Analysis job ${job.id} failed:`, error);
+          await connectToDatabase();
+          await Analysis.findByIdAndUpdate(analysisId, { status: 'FAILED' });
+          throw error;
         }
-      }
+      },
+      { connection }
+    );
 
-      if (!rawText || rawText.trim() === '') {
-        throw new Error('No questions or readable text found to analyze. Document may be empty or unreadable.');
-      }
+    worker.on('failed', (job, err) => {
+      console.error(`Job ${job?.id} has failed with error ${err.message}`);
+    });
 
-      // 1. Intelligent Classification & Analysis via Gemini
-      const { analyzedQuestions, tokenUsage } = await runGeminiAnalysis(rawText);
+    globalForWorker.analysisWorker = worker;
+  }
 
-      // Calculate stats
-      let totalScore = 0;
-      let easyCount = 0;
-      let mediumCount = 0;
-      let hardCount = 0;
+  if (!globalForWorker.analysisQueue) {
+    globalForWorker.analysisQueue = new Queue('analysisQueue', { connection });
+  }
 
-      for (const q of analyzedQuestions) {
-        totalScore += q.calculatedScore;
-        if (q.category === 'Easy') easyCount++;
-        else if (q.category === 'Medium') mediumCount++;
-        else if (q.category === 'Hard') hardCount++;
-      }
-
-      const averageScore = analyzedQuestions.length > 0 ? Number((totalScore / analyzedQuestions.length).toFixed(1)) : 0;
-
-      const overallStats = {
-        averageScore,
-        easyCount,
-        mediumCount,
-        hardCount,
-      };
-
-      // Save results
-      await Analysis.findByIdAndUpdate(analysisId, {
-        status: 'COMPLETED',
-        overallStats,
-        analyzedQuestions,
-        tokenUsage,
-      });
-
-      console.log(`Analysis job ${job.id} completed successfully for document ${analysisId}.`);
-    } catch (error) {
-      console.error(`Analysis job ${job.id} failed:`, error);
-      await connectToDatabase();
-      await Analysis.findByIdAndUpdate(analysisId, { status: 'FAILED' });
-      throw error;
-    }
-  },
-  { connection }
-);
-
-if (process.env.NODE_ENV !== 'production') {
-  globalForWorker.analysisWorker = worker;
+  return globalForWorker.analysisQueue;
 }
-
-worker.on('failed', (job, err) => {
-  console.error(`Job ${job?.id} has failed with error ${err.message}`);
-});

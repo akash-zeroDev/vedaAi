@@ -3,9 +3,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/authOptions';
 import { connectToDatabase } from '@/lib/mongoose';
 import Rubric from '@/lib/models/Rubric';
-import { rubricQueue } from '@/lib/queue/rubricQueue';
-// Importing this ensures the worker initializes in the Next.js process
-import '@/lib/queue/rubricQueue';
+import { getRubricQueue } from '@/lib/queue/rubricQueue';
 
 export async function POST(req: Request) {
   try {
@@ -32,7 +30,7 @@ export async function POST(req: Request) {
     });
 
     // 2. Push to Queue
-    await rubricQueue.add('generate-rubric', {
+    await getRubricQueue().add('generate-rubric', {
       rubricId: rubric._id.toString(),
       assignmentDescription: description,
     });
