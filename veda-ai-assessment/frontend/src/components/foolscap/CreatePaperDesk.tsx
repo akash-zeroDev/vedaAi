@@ -561,7 +561,7 @@ export function CreatePaperDesk() {
                     <label htmlFor="fallback-gemini-key" className={styles.visuallyHidden}>
                       Your Gemini API key
                     </label>
-                    <div className={styles.byokInputRow}>
+                    <div className={`${styles.byokInputRow} ph-no-capture`}>
                       <input
                         ref={byokInputRef}
                         id="fallback-gemini-key"

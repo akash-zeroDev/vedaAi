@@ -15,6 +15,10 @@ if (token) {
     ui_host: uiHost,
     defaults: '2026-08-30',
     capture_exceptions: true,
+    disable_session_recording: false,
+    session_recording: {
+      maskAllInputs: true,
+    },
     debug: process.env.NODE_ENV === 'development',
   });
 }
