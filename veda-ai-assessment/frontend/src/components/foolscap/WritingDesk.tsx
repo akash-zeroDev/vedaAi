@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
-import { Printer, X } from "lucide-react";
+import { Loader2, Printer, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { captureEvent, resetAnalytics } from "@/lib/analytics";
 import type { PaperSummary } from "@/lib/assignments";
@@ -96,9 +96,16 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
   const [drawing, setDrawing] = useState(false);
   const [marks, setMarks] = useState<string[]>([]);
   const [printPaper, setPrintPaper] = useState<LoadedPaper | null>(null);
+  const [isOpeningCreate, setIsOpeningCreate] = useState(false);
   const stroke = useRef(false);
   const sample = samples[selected];
   const createHref = user ? "/create" : "/auth?callbackUrl=%2Fcreate";
+
+  useEffect(() => {
+    const resetLoading = () => setIsOpeningCreate(false);
+    window.addEventListener("pageshow", resetLoading);
+    return () => window.removeEventListener("pageshow", resetLoading);
+  }, []);
 
   function chooseSample(index: number) {
     selectSample(index);
@@ -140,7 +147,32 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
               <h1 id="desk-heading">A topic in.<br /><span>A paper <em>out.</em></span></h1>
               <p className={styles.intro}>Turn any topic or chapter into a complete question paper, with sections, marks and an answer key. Edit it, then print.</p>
               <div className={styles.actions}>
-                <Link href={createHref} className={styles.primary}>Generate a paper <span aria-hidden="true">+</span></Link>
+                <Link
+                  href={createHref}
+                  prefetch
+                  className={styles.primary}
+                  data-loading={isOpeningCreate ? "true" : undefined}
+                  aria-busy={isOpeningCreate || undefined}
+                  onClick={(event) => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                    if (isOpeningCreate) {
+                      event.preventDefault();
+                      return;
+                    }
+                    setIsOpeningCreate(true);
+                  }}
+                >
+                  {isOpeningCreate ? (
+                    <>
+                      <span>Opening…</span>
+                      <Loader2 size={16} strokeWidth={2.4} className={styles.btnSpinner} aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      Generate a paper <span aria-hidden="true">+</span>
+                    </>
+                  )}
+                </Link>
                 <button type="button" className={styles.secondary} onClick={() => { captureEvent("demo_replayed"); setAnnotations(true); setReplay(value => value + 1); }}>Watch the demo</button>
               </div>
               <p className={styles.trustLine}>Free in early access · 2 papers a day · No card needed</p>

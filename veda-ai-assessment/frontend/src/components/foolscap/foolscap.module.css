@@ -50,6 +50,16 @@
 .primary:hover { background: #b61d18; box-shadow: 5px 5px 0 var(--ink); transform: translate(-1px,-1px); }
 .primary:active { transform: translate(2px,2px); box-shadow: 1px 1px 0 var(--ink); }
 .primary span { font-size: 1.15rem; font-weight: 400; }
+.primary[data-loading="true"] { cursor: progress; opacity: .88; transform: translate(1px,1px); box-shadow: 2px 2px 0 var(--ink); }
+.btnSpinner {
+  flex: none;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: btn-spin .75s linear infinite;
+  }
+}
+@keyframes btn-spin {
+  to { transform: rotate(360deg); }
+}
 .ledger { display: flex; justify-content: space-between; gap: 1rem; padding-top: .65rem; color: var(--muted); font-size: .75rem; }
 .account { position: relative; z-index: 5; }
 .account summary { list-style: none; width: 2.6rem; height: 2.6rem; border: 1px solid #9aa5aa; border-radius: 50%; display: grid; place-items: center; cursor: pointer; background: #e1e8eb; overflow: hidden; }
