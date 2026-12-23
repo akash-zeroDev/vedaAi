@@ -6,6 +6,7 @@ import { signIn } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { accountDestination } from "@/lib/accountDestination";
+import { captureEvent } from "@/lib/analytics";
 import { Wordmark } from "@/components/foolscap/WritingDesk";
 import styles from "@/components/foolscap/foolscap.module.css";
 
@@ -53,6 +54,7 @@ function AuthContent() {
       if (!result?.ok || result.error) {
         throw new Error(register ? "Your account was created. Use the Sign in tab to continue." : "Check your email and password and try again.");
       }
+      captureEvent(register ? "user_signed_up" : "user_signed_in", { method: "credentials" });
       window.location.assign(target);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Something went wrong. Try again.");
@@ -64,6 +66,7 @@ function AuthContent() {
     setBusy(true);
     setError("");
     try {
+      captureEvent("oauth_started", { provider, mode: register ? "register" : "login" });
       await signIn(provider, { callbackUrl: target });
     } catch {
       setError("Couldn’t connect to the sign-in provider. Try again.");

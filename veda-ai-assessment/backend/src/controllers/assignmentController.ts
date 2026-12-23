@@ -2,6 +2,12 @@ import { Request, Response } from 'express';
 import { createAssignmentSchema } from '../validators/assignmentValidator';
 import { AssignmentService } from '../services/assignment.service';
 
+function readFallbackApiKey(req: Request): string | undefined {
+  const raw = req.get('x-gemini-api-key')?.trim();
+  if (!raw || raw.length > 256 || /\s/.test(raw)) return undefined;
+  return raw;
+}
+
 export const createAssignment = async (req: Request, res: Response): Promise<void> => {
   try {
     const body = { ...req.body };
@@ -40,7 +46,8 @@ export const createAssignment = async (req: Request, res: Response): Promise<voi
       }
     }
 
-    const result = await AssignmentService.createAssignment(payload, fileData, userId);
+    const fallbackApiKey = readFallbackApiKey(req);
+    const result = await AssignmentService.createAssignment(payload, fileData, userId, fallbackApiKey);
 
     res.status(201).json(result);
   } catch (error) {
@@ -91,7 +98,8 @@ export const deleteAssignment = async (req: Request, res: Response): Promise<voi
 export const regenerateAssignment = async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const result = await AssignmentService.regenerateAssignment(id as string);
+    const fallbackApiKey = readFallbackApiKey(req);
+    const result = await AssignmentService.regenerateAssignment(id as string, fallbackApiKey);
     res.status(202).json(result);
   } catch (error: any) {
     console.error('Error regenerating assignment:', error);

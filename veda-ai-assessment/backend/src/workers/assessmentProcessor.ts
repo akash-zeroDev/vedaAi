@@ -30,9 +30,10 @@ export interface AssessmentStore {
 }
 export interface ProcessorDependencies {
   store: AssessmentStore;
-  generate(contents: any[]): Promise<{ text: string; tokenUsage: number }>;
+  generate(contents: any[], job?: AssessmentJob): Promise<{ text: string; tokenUsage: number }>;
   invalidate(assignmentId: string, userId: string): Promise<unknown>;
   cacheResult?(job: AssessmentJob, content: AssessmentResult): Promise<unknown>;
+  clearFallbackKey?(job: AssessmentJob): Promise<unknown>;
   emit(event: 'assignment:updated', payload: Record<string, unknown>, userId: string): void;
   log(fields: Record<string, unknown>): void;
   random?: () => number;
@@ -70,6 +71,8 @@ async function finish(job: AssessmentJob, result: StoredResult, deps: ProcessorD
   if (assignment) {
     emit(deps, job, assignment.userId, { status: 'completed', data: result.content });
     await invalidate(deps, job, assignment.userId);
+    try { await deps.clearFallbackKey?.(job); }
+    catch { log(deps, job, { event: 'byok_cleanup_failed', category: 'cache', terminal: false }); }
     try { await deps.cacheResult?.(job, result.content); }
     catch { log(deps, job, { event: 'result_cache_write_failed', category: 'cache', terminal: false }); }
   }
@@ -98,7 +101,7 @@ export function createAssessmentProcessor(deps: ProcessorDependencies) {
       const contents = file?.type === 'inline'
         ? [{ inlineData: { data: file.data, mimeType: file.mimeType } }, basePrompt]
         : [file?.type === 'text' ? basePrompt + '\n\nSource Material:\n' + file.data : basePrompt];
-      const { text, tokenUsage } = await deps.generate(contents);
+      const { text, tokenUsage } = await deps.generate(contents, job);
       const parsedContent = parseAIResponse(text);
       if (!validAssessment(parsedContent)) throw new PermanentAssessmentError({ category: 'invalid_response', retryable: false });
 
@@ -151,6 +154,8 @@ export async function handleAssessmentFailure(job: AssessmentJob, error: unknown
   if (failed) {
     emit(deps, job, failed.userId, { status: 'failed', error: 'Generation failed for this assignment. Please try regenerating.' });
     await invalidate(deps, job, failed.userId);
+    try { await deps.clearFallbackKey?.(job); }
+    catch { log(deps, job, { event: 'byok_cleanup_failed', category: 'cache', terminal: false }); }
   }
   log(deps, job, { event: 'generation_failed', attempt: job.attemptsMade || 1, category: failure.category,
     httpStatus: failure.httpStatus ?? null, transient: failure.retryable, terminal: true, nextRetryDelayMs: null,

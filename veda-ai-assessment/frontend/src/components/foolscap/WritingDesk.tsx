@@ -6,6 +6,7 @@ import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { Printer, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { captureEvent, resetAnalytics } from "@/lib/analytics";
 import type { PaperSummary } from "@/lib/assignments";
 import AssessmentRenderer, { type Section } from "@/components/output/AssessmentRenderer";
 import StudentHeader from "@/components/output/StudentHeader";
@@ -58,6 +59,8 @@ function Account({ user }: { user: Profile | null }) {
         <strong>{label}</strong>
         {user.email && user.email !== label && <span>{user.email}</span>}
         <button type="button" onClick={() => {
+          captureEvent("sign_out_clicked");
+          resetAnalytics();
           useSocketStore.getState().disconnect();
           void signOut({ callbackUrl: "/" });
         }}>Sign out</button>
@@ -118,7 +121,7 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
               <p className={styles.intro}>Turn any topic or chapter into a complete question paper, with sections, marks and an answer key. Edit it, then print.</p>
               <div className={styles.actions}>
                 <Link href={createHref} className={styles.primary}>Generate a paper <span aria-hidden="true">+</span></Link>
-                <button type="button" className={styles.secondary} onClick={() => { setAnnotations(true); setReplay(value => value + 1); }}>Watch the demo</button>
+                <button type="button" className={styles.secondary} onClick={() => { captureEvent("demo_replayed"); setAnnotations(true); setReplay(value => value + 1); }}>Watch the demo</button>
               </div>
               <p className={styles.trustLine}>Free in early access · 2 papers a day · No card needed</p>
               <a className={styles.browse} href="#papers">{user ? "Open my papers" : "Log in to see your assignments"}</a>
@@ -278,6 +281,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
     fetchAbortRef.current?.abort();
     setOpenedPaper(paper);
     setModalError(null);
+    captureEvent("paper_opened", { paper_id: paper._id, status: paper.status ?? "completed" });
 
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) {
@@ -331,6 +335,10 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
       return;
     }
     printingRef.current = true;
+    captureEvent("paper_printed", {
+      paper_id: openedPaper?._id,
+      total_marks: openedResult?.totalMarks ?? openedPaper?.totalMarks,
+    });
     if (dialog.open) dialog.close();
     const restore = () => {
       window.removeEventListener("afterprint", restore);
@@ -399,7 +407,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
         <div className={styles.file}>
           <div className={styles.fileTabs}>
             {signedIn ? ["All papers", "Completed", "In progress"].map(item =>
-              <button key={item} type="button" aria-pressed={item === filter} onClick={() => setFilter(item)}>{item}</button>,
+              <button key={item} type="button" aria-pressed={item === filter} onClick={() => { setFilter(item); captureEvent("paper_filter_changed", { filter: item }); }}>{item}</button>,
             ) : <strong>Your assignments</strong>}
           </div>
           {!signedIn ? (

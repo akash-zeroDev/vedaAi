@@ -2,18 +2,19 @@ import { GoogleGenerativeAIFetchError, GoogleGenerativeAIResponseError } from '@
 import { parseRetryAfter } from './assessmentRetry';
 
 export const GEMINI_TIMEOUT_MS = 60_000;
+const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
-export async function generateAIContent(
+async function callGemini(
+  apiKey: string,
   contents: any[],
-  useJsonSchema?: any
+  useJsonSchema?: any,
 ): Promise<{ text: string; tokenUsage: number }> {
   // @google/generative-ai 0.24.1 discards HTTP headers when constructing its
   // FetchError. Use the same REST request/schema, preserving Retry-After and the
-  // SDK's structured status/errorDetails. One HTTP call only; BullMQ owns retries.
-  // Keep the API key in a header, never in an error-prone/logged URL.
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+  // SDK's structured status/errorDetails. Keep the API key in a header, never in a URL.
+  const response = await fetch(GEMINI_ENDPOINT, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY || '' },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: contents.map(part => typeof part === 'string' ? { text: part } : part) }],
       ...(useJsonSchema && { generationConfig: { responseMimeType: 'application/json', responseSchema: useJsonSchema } }),
@@ -36,4 +37,33 @@ export async function generateAIContent(
     text,
     tokenUsage: body.usageMetadata?.totalTokenCount || 0,
   };
+}
+
+function shouldTryFallback(error: unknown): boolean {
+  return (
+    error instanceof GoogleGenerativeAIFetchError &&
+    (error.status === 401 || error.status === 403 || error.status === 429)
+  );
+}
+
+export async function generateAIContent(
+  contents: any[],
+  useJsonSchema?: any,
+  fallbackApiKey?: string,
+): Promise<{ text: string; tokenUsage: number }> {
+  const primaryKey = process.env.GEMINI_API_KEY?.trim() || '';
+  const userKey = fallbackApiKey?.trim() || '';
+
+  if (!primaryKey && userKey) {
+    return callGemini(userKey, contents, useJsonSchema);
+  }
+
+  try {
+    return await callGemini(primaryKey, contents, useJsonSchema);
+  } catch (error) {
+    if (userKey && userKey !== primaryKey && shouldTryFallback(error)) {
+      return await callGemini(userKey, contents, useJsonSchema);
+    }
+    throw error;
+  }
 }

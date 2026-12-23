@@ -33,6 +33,7 @@ export interface FormData {
   totalQuestions: number;
   totalMarks: number;
   instructions: string;
+  fallbackApiKey: string;
 }
 
 export interface JobTracking {
@@ -61,6 +62,7 @@ export const useAssessmentStore = create<AssessmentStore>((set) => ({
   totalQuestions: 0,
   totalMarks: 0,
   instructions: '',
+  fallbackApiKey: '',
   assignmentId: null,
   generationId: null,
   status: 'idle',

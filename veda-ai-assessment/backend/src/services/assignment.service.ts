@@ -5,11 +5,14 @@ import redisClient from '../config/redis';
 import crypto from 'crypto';
 import { assessmentStore, generationFilter, resultId } from '../workers/assessmentPersistence';
 
+export const byokKey = (assignmentId: string, generationId?: string) =>
+  `byok:${assignmentId}:${generationId ?? 'legacy'}`;
+
 export class AssignmentService {
   /**
    * Core logic for creating a new assignment and queueing the LLM job
    */
-  static async createAssignment(payload: any, fileData: any, userId: string) {
+  static async createAssignment(payload: any, fileData: any, userId: string, fallbackApiKey?: string) {
     const generationId = crypto.randomUUID();
     const hashData = {
       title: payload.title,
@@ -71,6 +74,12 @@ export class AssignmentService {
       fileData,
       llmHash,
     };
+
+    // Keep user-supplied fallback keys strictly ephemeral in Redis (15 min TTL),
+    // never persisted in MongoDB, llmHash, or BullMQ job payloads.
+    if (fallbackApiKey) {
+      await redisClient.set(byokKey(newAssignment._id.toString(), generationId), fallbackApiKey, 'EX', 900);
+    }
 
     // Add to Redis job queue (BullMQ)
     const job = await addAssessmentJob(newAssignment._id.toString(), jobPayload, generationId);
@@ -147,7 +156,7 @@ export class AssignmentService {
   /**
    * Regenerate an assignment
    */
-  static async regenerateAssignment(id: string) {
+  static async regenerateAssignment(id: string, fallbackApiKey?: string) {
     const assignment = await Assignment.findById(id);
     if (!assignment) throw new Error('NOT_FOUND: Assignment not found');
 
@@ -170,6 +179,10 @@ export class AssignmentService {
       totalMarks: assignment.totalMarks,
       instructions: assignment.instructions,
     };
+
+    if (fallbackApiKey) {
+      await redisClient.set(byokKey(assignment._id.toString(), generationId), fallbackApiKey, 'EX', 900);
+    }
 
     const job = await addAssessmentJob(assignment._id.toString(), payload as any, generationId);
 

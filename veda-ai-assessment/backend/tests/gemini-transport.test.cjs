@@ -50,3 +50,54 @@ test('blocked or empty model output is permanent rather than repeatedly billed',
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }] })));
   await assert.rejects(generateAIContent(['prompt']), error => classifyFailure(error).category === 'invalid_response' && !classifyFailure(error).retryable);
 });
+
+test('BYOK fallback key takes over on primary 429 quota/rate error', async t => {
+  const prev = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'primary-test-key';
+  const usedKeys = [];
+  t.after(() => { process.env.GEMINI_API_KEY = prev; });
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const key = options.headers['x-goog-api-key'];
+    usedKeys.push(key);
+    if (key === 'primary-test-key') {
+      return new Response(JSON.stringify({ error: { message: 'quota exceeded' } }), { status: 429 });
+    }
+    return new Response(JSON.stringify({
+      candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"sections":[]}' }] } }],
+      usageMetadata: { totalTokenCount: 7 },
+    }));
+  });
+  const result = await generateAIContent(['prompt'], undefined, 'user-byok-key');
+  assert.deepEqual(usedKeys, ['primary-test-key', 'user-byok-key']);
+  assert.deepEqual(result, { text: '{"sections":[]}', tokenUsage: 7 });
+});
+
+test('BYOK fallback key is used directly when primary server key is missing', async t => {
+  const prev = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  const usedKeys = [];
+  t.after(() => { process.env.GEMINI_API_KEY = prev; });
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    usedKeys.push(options.headers['x-goog-api-key']);
+    return new Response(JSON.stringify({
+      candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"sections":[]}' }] } }],
+      usageMetadata: { totalTokenCount: 5 },
+    }));
+  });
+  const result = await generateAIContent(['prompt'], undefined, 'user-byok-only');
+  assert.deepEqual(usedKeys, ['user-byok-only']);
+  assert.deepEqual(result, { text: '{"sections":[]}', tokenUsage: 5 });
+});
+
+test('BYOK fallback is skipped for non-quota 400 invalid requests', async t => {
+  const prev = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'primary-test-key';
+  const usedKeys = [];
+  t.after(() => { process.env.GEMINI_API_KEY = prev; });
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    usedKeys.push(options.headers['x-goog-api-key']);
+    return new Response(JSON.stringify({ error: { message: 'bad request' } }), { status: 400 });
+  });
+  await assert.rejects(generateAIContent(['prompt'], undefined, 'user-byok-key'), error => error.status === 400);
+  assert.deepEqual(usedKeys, ['primary-test-key']);
+});

@@ -6,10 +6,12 @@ import { UploadCloud, Plus, Minus, X, ChevronDown, FileText } from "lucide-react
 import { useAssessmentStore } from "@/store/useAssessmentStore";
 import { useSocketStore } from "@/store/useSocketStore";
 import { useAssignmentLifecycle } from "@/hooks/useAssignmentLifecycle";
+import { captureEvent } from "@/lib/analytics";
 import { Wordmark } from "@/components/foolscap/WritingDesk";
 import styles from "@/components/foolscap/foolscap.module.css";
 
 const PREDEFINED_OPTIONS = ["Single Correct", "Multiple Correct", "Integer Type"];
+const BYOK_STORAGE_KEY = "graphite_fallback_gemini_key";
 
 export function CreatePaperDesk() {
   const store = useAssessmentStore();
@@ -20,6 +22,7 @@ export function CreatePaperDesk() {
 
   const [dragActive, setDragActive] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [showFallbackKey, setShowFallbackKey] = useState(false);
   const instructionsRef = useRef<HTMLTextAreaElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
 
@@ -31,6 +34,7 @@ export function CreatePaperDesk() {
     totalQuestions,
     totalMarks,
     instructions,
+    fallbackApiKey,
     status,
     errorMessage,
     setFormField,
@@ -47,7 +51,29 @@ export function CreatePaperDesk() {
         marks: 2,
       });
     }
+    try {
+      const saved = window.localStorage.getItem(BYOK_STORAGE_KEY);
+      if (saved && !useAssessmentStore.getState().fallbackApiKey) {
+        useAssessmentStore.getState().setFormField("fallbackApiKey", saved);
+      }
+    } catch {
+      // Ignore storage access errors in restricted browsing modes.
+    }
   }, []);
+
+  const handleFallbackKeyChange = (value: string) => {
+    setFormField("fallbackApiKey", value);
+    try {
+      const trimmed = value.trim();
+      if (trimmed) {
+        window.localStorage.setItem(BYOK_STORAGE_KEY, trimmed);
+      } else {
+        window.localStorage.removeItem(BYOK_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage access errors.
+    }
+  };
 
   useEffect(() => {
     const totalQ = questionTypes.reduce((acc, curr) => acc + curr.count, 0);
@@ -69,6 +95,7 @@ export function CreatePaperDesk() {
   };
 
   const handleCancelDraft = () => {
+    captureEvent("paper_generation_cancelled", { total_questions: totalQuestions, total_marks: totalMarks });
     disconnect();
     store.setJobStatus("idle");
   };
@@ -92,6 +119,14 @@ export function CreatePaperDesk() {
       setFormField("title", instructions.trim().slice(0, 60));
     }
 
+    captureEvent("paper_generation_submitted", {
+      total_questions: totalQuestions,
+      total_marks: totalMarks,
+      section_count: questionTypes.length,
+      has_file: !!file,
+      has_instructions: instructions.trim().length > 0,
+      has_byok_key: fallbackApiKey.trim().length > 0,
+    });
     void submitAssignment();
   };
 
@@ -435,37 +470,90 @@ export function CreatePaperDesk() {
                 <span className={styles.clip} aria-hidden="true" />
               </div>
 
-              <aside className={styles.blueprintCard} aria-label="Paper blueprint">
-                <h2>Paper Blueprint</h2>
-                <div className={styles.blueprintStats}>
-                  <div className={styles.blueprintStat}>
-                    <span>Questions</span>
-                    <strong>{totalQuestions}</strong>
-                  </div>
-                  <div className={styles.blueprintStat}>
-                    <span>Total Marks</span>
-                    <strong>{totalMarks}</strong>
-                  </div>
-                </div>
-                <div className={styles.blueprintRows}>
-                  <div className={styles.blueprintRow}>
-                    <span>Title</span>
-                    <strong>{title.trim() || "Untitled paper"}</strong>
-                  </div>
-                  <div className={styles.blueprintRow}>
-                    <span>Material</span>
-                    <strong>{file ? file.name : instructions.trim() ? "Topic prompt" : "Not added yet"}</strong>
-                  </div>
-                  {questionTypes.map((qt, i) => (
-                    <div key={i} className={styles.blueprintRow}>
-                      <span>{qt.type.trim() || `Section ${i + 1}`}</span>
-                      <strong>
-                        {qt.count} × {qt.marks}m
-                      </strong>
+              <div className={styles.blueprintStack}>
+                <aside className={styles.blueprintCard} aria-label="Paper blueprint">
+                  <h2>Paper Blueprint</h2>
+                  <div className={styles.blueprintStats}>
+                    <div className={styles.blueprintStat}>
+                      <span>Questions</span>
+                      <strong>{totalQuestions}</strong>
                     </div>
-                  ))}
-                </div>
-              </aside>
+                    <div className={styles.blueprintStat}>
+                      <span>Total Marks</span>
+                      <strong>{totalMarks}</strong>
+                    </div>
+                  </div>
+                  <div className={styles.blueprintRows}>
+                    <div className={styles.blueprintRow}>
+                      <span>Title</span>
+                      <strong>{title.trim() || "Untitled paper"}</strong>
+                    </div>
+                    <div className={styles.blueprintRow}>
+                      <span>Material</span>
+                      <strong>{file ? file.name : instructions.trim() ? "Topic prompt" : "Not added yet"}</strong>
+                    </div>
+                    {questionTypes.map((qt, i) => (
+                      <div key={i} className={styles.blueprintRow}>
+                        <span>{qt.type.trim() || `Section ${i + 1}`}</span>
+                        <strong>
+                          {qt.count} × {qt.marks}m
+                        </strong>
+                      </div>
+                    ))}
+                  </div>
+                </aside>
+
+                <details className={styles.byokCard}>
+                  <summary className={styles.byokSummary}>
+                    <span>Fallback Gemini Key</span>
+                    <span
+                      className={styles.byokStatus}
+                      data-active={fallbackApiKey.trim().length > 0 ? "true" : "false"}
+                    >
+                      {fallbackApiKey.trim().length > 0 ? "Set" : "Optional"}
+                    </span>
+                  </summary>
+                  <div className={styles.byokBody}>
+                    <p className={styles.byokNote}>
+                      Bring your own Gemini API key as a backup if our shared quota hits a limit. Saved only in this browser and never stored in our database.
+                    </p>
+                    <label htmlFor="fallback-gemini-key" className={styles.visuallyHidden}>
+                      Your Gemini API key
+                    </label>
+                    <div className={styles.byokInputRow}>
+                      <input
+                        id="fallback-gemini-key"
+                        name="fallbackGeminiKey"
+                        type={showFallbackKey ? "text" : "password"}
+                        placeholder="AIza…"
+                        value={fallbackApiKey}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        onChange={(e) => handleFallbackKeyChange(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className={styles.byokMiniBtn}
+                        aria-pressed={showFallbackKey}
+                        onClick={() => setShowFallbackKey((v) => !v)}
+                      >
+                        {showFallbackKey ? "Hide" : "Show"}
+                      </button>
+                    </div>
+                    {fallbackApiKey.trim().length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.byokClear}
+                        onClick={() => handleFallbackKeyChange("")}
+                      >
+                        Clear saved key
+                      </button>
+                    )}
+                  </div>
+                </details>
+              </div>
             </div>
           )}
         </main>

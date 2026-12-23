@@ -105,7 +105,7 @@
 .sheetQuestion { margin-top: .85rem; border-top: 1px dashed #a0aab2; padding-top: .8rem; font-size: 1rem; line-height: 1.5; }
 .work { min-height: 6.6rem; padding: .9rem 0 .55rem; }
 .work > p { color: #3c4951; font-weight: 600; font-size: .95rem; }
-.annotation { display: flex; gap: .5rem; color: #b62621; align-items: center; font-size: .875rem; margin-top: .85rem; animation: pencil-ink .8s both; }
+.annotation { display: flex; gap: .5rem; color: #b62621; align-items: center; font-size: .875rem; margin-top: .85rem; animation: pencil-ink 2.1s linear .45s both; }
 .annotation span { font: 1.6rem/1 "Bradley Hand", cursive; }
 @keyframes pencil-ink { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 .sheetFooter { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .7rem; border-top: 1px dashed var(--rule); padding-top: .65rem; font-size: .75rem; color: var(--muted); }
@@ -115,7 +115,7 @@
 .pencil {
   position: absolute; right: -2rem; bottom: 2rem; height: 13rem; width: .68rem; transform: rotate(14deg);
   transform-origin: 50% 95%; border-radius: .2rem .2rem 0 0; background: linear-gradient(90deg,#891819,#f43c37 28%,#c42020 74%,#991b1b);
-  box-shadow: 4px 3px 5px #2d272737; pointer-events: none; animation: pencil-travel .8s ease-out both;
+  box-shadow: 4px 3px 5px #2d272737; pointer-events: none; animation: pencil-travel 2.1s ease-in-out .45s both;
 }
 .pencil::before { content: ""; position: absolute; top: 0; height: 1.35rem; inset-inline: 0; border-radius: .18rem .18rem 0 0; background: linear-gradient(#df8070 0 42%, #b0b7be 43% 68%, #e1e4e5 69% 76%, #868d94 77%); }
 .pencil::after { content: ""; position: absolute; bottom: -1.1rem; inset-inline: 0; height: 1.15rem; background: linear-gradient(#eecba8 70%,#9d1b1c 71%); clip-path: polygon(0 0,100% 0,50% 100%); }
@@ -828,6 +828,105 @@
 .blueprintRow strong {
   color: var(--ink);
   font-weight: 700;
+}
+
+.blueprintStack {
+  position: sticky;
+  top: 1.5rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.blueprintStack .blueprintCard {
+  position: static;
+}
+
+.byokCard {
+  border: 1px solid #c6cdd2;
+  background: var(--paper);
+  box-shadow: 3px 3px 0 #d5dbe0;
+}
+.byokSummary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  padding: .85rem 1.15rem;
+  cursor: pointer;
+  font-size: .875rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.byokSummary::-webkit-details-marker { display: none; }
+.byokStatus {
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.byokStatus[data-active="true"] {
+  color: #2f7d4a;
+}
+.byokBody {
+  padding: 0 1.15rem 1.1rem;
+  border-top: 1px dashed var(--rule);
+  display: grid;
+  gap: .65rem;
+}
+.byokNote {
+  margin-top: .75rem;
+  font-size: .78rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.byokInputRow {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+.byokInputRow input {
+  font: inherit;
+  font-size: .875rem;
+  min-width: 0;
+  flex: 1;
+  min-height: 2.4rem;
+  padding: .3rem .2rem;
+  border: 0;
+  border-bottom: 1px solid #879fad;
+  background: #fcfdfd;
+  color: var(--ink);
+}
+.byokInputRow input:focus {
+  border-bottom-color: var(--red);
+}
+.byokMiniBtn {
+  min-height: 2.2rem;
+  padding: .25rem .55rem;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  font-size: .75rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.byokMiniBtn:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.byokClear {
+  justify-self: start;
+  font-size: .75rem;
+  font-weight: 700;
+  color: var(--red);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+@media (max-width: 960px) {
+  .blueprintStack {
+    position: static;
+  }
 }
 .socketPill {
   display: inline-flex;

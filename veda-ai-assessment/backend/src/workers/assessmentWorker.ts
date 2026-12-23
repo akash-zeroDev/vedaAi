@@ -7,6 +7,7 @@ import { assessmentBackoff, maximumAttempts } from '../utils/assessmentRetry';
 import { assessmentStore } from './assessmentPersistence';
 import { assessmentQueue } from '../queues/assessmentQueue';
 import { assignmentRoom } from '../utils/assignmentAccess';
+import { byokKey } from '../services/assignment.service';
 import { createAssessmentProcessor, handleAssessmentFailure, reconcileFailedBatch, type ProcessorDependencies } from './assessmentProcessor';
 
 const assignmentSchema = {
@@ -54,7 +55,19 @@ async function cacheOperation<T>(operation: Promise<T>): Promise<T> {
 
 const dependencies: ProcessorDependencies = {
   store: assessmentStore,
-  generate: contents => generateAIContent(contents, assignmentSchema),
+  generate: async (contents, job) => {
+    let fallbackKey: string | undefined;
+    if (job) {
+      try {
+        const stored = await cacheOperation(redisClient.get(byokKey(job.data.assignmentId, job.data.generationId)));
+        if (stored) fallbackKey = stored;
+      } catch {
+        // Cache outage must not prevent attempting generation with the server key.
+      }
+    }
+    return generateAIContent(contents, assignmentSchema, fallbackKey);
+  },
+  clearFallbackKey: job => cacheOperation(redisClient.del(byokKey(job.data.assignmentId, job.data.generationId))),
   invalidate: (id, userId) => cacheOperation(redisClient.del('assignments:all', `assignments:user:${userId}`, `assignment:result:${id}`)),
   cacheResult: (job, content) => {
     const hash = job.data.payload.llmHash;

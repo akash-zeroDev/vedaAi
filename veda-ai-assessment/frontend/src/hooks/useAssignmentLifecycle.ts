@@ -117,8 +117,14 @@ export const useAssignmentLifecycle = (options?: LifecycleOptions) => {
       }
 
       const { apiFetch } = require('@/lib/api');
+      const headers: Record<string, string> = {};
+      const fallbackKey = store.fallbackApiKey?.trim();
+      if (fallbackKey) {
+        headers['x-gemini-api-key'] = fallbackKey;
+      }
       const response = await apiFetch('/api/assignments', {
         method: 'POST',
+        headers,
         body: formData,
       });
 
