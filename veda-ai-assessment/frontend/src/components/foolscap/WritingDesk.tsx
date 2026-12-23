@@ -36,6 +36,26 @@ const samples = [
 
 const paperDate = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 
+let supportsDisplayTransition: boolean | undefined;
+function canTransitionDisplay() {
+  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+  if (typeof window === "undefined" || !window.CSS?.supports?.("transition-behavior", "allow-discrete") || !document.body) {
+    return false;
+  }
+  const probe = document.createElement("div");
+  probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
+  document.body.appendChild(probe);
+  getComputedStyle(probe).display;
+  probe.style.display = "none";
+  supportsDisplayTransition = getComputedStyle(probe).display === "block";
+  probe.remove();
+  return supportsDisplayTransition;
+}
+
+function supportsTopLayerExit() {
+  return typeof window !== "undefined" && Boolean(window.CSS?.supports?.("overlay", "auto")) && canTransitionDisplay();
+}
+
 export function Wordmark() {
   return <Link href="/" className={styles.wordmark} aria-label="Graphite home">graphite<span>.</span></Link>;
 }
@@ -132,7 +152,7 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
             </div>
             <div className={styles.stage}>
               <div className={styles.stack}>
-                <article className={styles.sheet} aria-label={`Sample assessment, ${sample.subject}`}>
+                <article key={sample.subject} className={`${styles.sheet} ${styles.sheetSwap}`} aria-label={`Sample assessment, ${sample.subject}`}>
                   <div className={styles.holes} aria-hidden="true" />
                   <header className={styles.sheetHeader}><span>GRAPHITE / ASSESSMENT</span><span>1 HOUR &nbsp; · &nbsp; {sample.marks} MARKS</span></header>
                   <p className={styles.kicker}>{sample.subject} · {sample.level}</p>
@@ -284,8 +304,11 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
     captureEvent("paper_opened", { paper_id: paper._id, status: paper.status ?? "completed" });
 
     const dialog = dialogRef.current;
-    if (dialog && !dialog.open) {
-      dialog.showModal();
+    if (dialog) {
+      dialog.removeAttribute("data-closing");
+      if (!dialog.open) {
+        dialog.showModal();
+      }
     }
 
     if (loadedPapers[paper._id]) {
@@ -312,16 +335,38 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
     }
   };
 
-  const closePaper = () => {
+  const closePaper = async () => {
     printingRef.current = false;
     fetchAbortRef.current?.abort();
-    if (dialogRef.current?.open) {
-      dialogRef.current.close();
+    const dialog = dialogRef.current;
+    if (!dialog?.open) return;
+
+    if (!supportsTopLayerExit()) {
+      dialog.setAttribute("data-closing", "");
+      const animations = dialog.getAnimations({ subtree: true });
+      if (animations.length > 0) {
+        await Promise.race([
+          Promise.allSettled(animations.map((a) => a.finished)),
+          new Promise((resolve) => setTimeout(resolve, 600)),
+        ]);
+      }
+      if (!dialog.hasAttribute("data-closing")) return;
+      dialog.removeAttribute("data-closing");
+    }
+
+    if (dialog.open) dialog.close();
+  };
+
+  const handleDialogCancel = (event: React.SyntheticEvent<HTMLDialogElement>) => {
+    if (!supportsTopLayerExit()) {
+      event.preventDefault();
+      void closePaper();
     }
   };
 
   const handleDialogClose = () => {
     if (printingRef.current) return;
+    dialogRef.current?.removeAttribute("data-closing");
     fetchAbortRef.current?.abort();
     setOpenedPaper(null);
     setModalStatus("idle");
@@ -369,7 +414,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
   const handleDialogPointerUp = (event: PointerEvent<HTMLDialogElement>) => {
     if ("closedBy" in HTMLDialogElement.prototype) return;
     if (pressedOutsideRef.current && isOutsideDialog(event, event.currentTarget)) {
-      closePaper();
+      void closePaper();
     }
     pressedOutsideRef.current = false;
   };
@@ -433,7 +478,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
               </div>
               <div className={styles.filePreview}>
                 {active ? (
-                  <article><p>{active.status === "failed" ? "Generation failed" : (active.status === "pending" || active.status === "processing") ? "In progress" : "Completed"}</p>
+                  <article key={active._id} className={styles.previewSwap}><p>{active.status === "failed" ? "Generation failed" : (active.status === "pending" || active.status === "processing") ? "In progress" : "Completed"}</p>
                     <h3>{active.title}</h3>
                     {(active.totalQuestions !== undefined || active.totalMarks !== undefined) && (
                       <p>{active.totalQuestions ?? 0} questions · {active.totalMarks ?? 0} marks</p>
@@ -456,6 +501,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
         closedby="any"
         aria-labelledby="paper-modal-title"
         className={styles.paperDialog}
+        onCancel={handleDialogCancel}
         onClose={handleDialogClose}
         onPointerDown={handleDialogPointerDown}
         onPointerUp={handleDialogPointerUp}
@@ -471,7 +517,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
                     <span>Print</span>
                   </button>
                 )}
-                <button type="button" className={styles.agedClose} onClick={closePaper} aria-label="Close paper" title="Close (Esc)" autoFocus>
+                <button type="button" className={styles.agedClose} onClick={() => void closePaper()} aria-label="Close paper" title="Close (Esc)" autoFocus>
                   <X size={14} strokeWidth={2.5} aria-hidden="true" />
                   <span>Close</span>
                 </button>

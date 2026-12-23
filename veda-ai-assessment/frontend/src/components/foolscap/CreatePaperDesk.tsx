@@ -177,7 +177,7 @@ export function CreatePaperDesk() {
 
         <main className={styles.createMain}>
           {isGenerating ? (
-            <div className={styles.draftingWrap}>
+            <div key="drafting" className={`${styles.draftingWrap} ${styles.stateSwap}`}>
               <div className={styles.stack}>
                 <article className={`${styles.sheet} ${styles.draftingSheet}`} aria-live="polite">
                   <div className={styles.holes} aria-hidden="true" />
@@ -216,7 +216,7 @@ export function CreatePaperDesk() {
               </div>
             </div>
           ) : (
-            <div className={styles.createLayout}>
+            <div key="form" className={`${styles.createLayout} ${styles.stateSwap}`}>
               <div className={styles.stack}>
                 <article className={`${styles.sheet} ${styles.createSheet}`} aria-labelledby="create-paper-heading">
                   <div className={styles.holes} aria-hidden="true" />
