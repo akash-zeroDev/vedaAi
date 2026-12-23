@@ -75,9 +75,9 @@ export const useAssignmentLifecycle = (options?: LifecycleOptions) => {
               router.push(getDestination(assignmentId));
             }
           } else if (res.status === 400) {
-            // Check for failed generation
+            // Check for failed generation (including quota/API key failures)
             const err = await res.json().catch(() => ({}));
-            if (!cancelled && err.error && err.error.includes('failed')) {
+            if (!cancelled && err.error && /failed|quota|api key/i.test(err.error)) {
               terminal = true;
               store.setJobStatus('error', err.error);
             }

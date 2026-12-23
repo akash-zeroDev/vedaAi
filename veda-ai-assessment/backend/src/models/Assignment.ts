@@ -16,6 +16,7 @@ export interface IAssignment extends Document {
   instructions?: string;
   tokenUsage?: number;
   generationId?: string;
+  failureCategory?: string;
   status: 'pending' | 'processing' | 'completed' | 'failed';
 }
 
@@ -40,6 +41,7 @@ const AssignmentSchema: Schema = new Schema({
   },
   tokenUsage: { type: Number, default: 0 },
   generationId: { type: String },
+  failureCategory: { type: String },
 }, { timestamps: true });
 
 AssignmentSchema.index({ userId: 1, createdAt: -1 });

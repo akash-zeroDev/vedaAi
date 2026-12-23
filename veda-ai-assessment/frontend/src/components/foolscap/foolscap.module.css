@@ -842,25 +842,32 @@
 }
 
 .byokCard {
-  border: 1px solid #c6cdd2;
+  border: 1px solid #abb5ba;
   background: var(--paper);
-  box-shadow: 3px 3px 0 #d5dbe0;
+  box-shadow: 4px 4px 0 #c5ccd1;
+  transition: border-color .2s, box-shadow .2s;
 }
-.byokSummary {
-  list-style: none;
+.byokCardHighlight {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px rgba(203, 34, 28, 0.2), 4px 4px 0 var(--red);
+}
+.byokHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: .6rem;
-  padding: .85rem 1.15rem;
-  cursor: pointer;
+  padding: .9rem 1.15rem .75rem;
+}
+.byokTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
   font-size: .875rem;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--ink);
 }
-.byokSummary::-webkit-details-marker { display: none; }
 .byokStatus {
-  font-size: .72rem;
+  font-size: .7rem;
   font-weight: 700;
   letter-spacing: .05em;
   text-transform: uppercase;
@@ -873,7 +880,7 @@
   padding: 0 1.15rem 1.1rem;
   border-top: 1px dashed var(--rule);
   display: grid;
-  gap: .65rem;
+  gap: .7rem;
 }
 .byokNote {
   margin-top: .75rem;
@@ -914,13 +921,73 @@
   border-color: var(--ink);
   color: var(--ink);
 }
+.byokFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.byokLink {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  font-size: .75rem;
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.byokLink:hover {
+  color: var(--red);
+}
 .byokClear {
-  justify-self: start;
   font-size: .75rem;
   font-weight: 700;
   color: var(--red);
   text-decoration: underline;
   text-underline-offset: .2em;
+}
+
+.errorBanner,
+.quotaErrorBanner {
+  border-left: 3px solid var(--red);
+  background: #fff3ef;
+  padding: .9rem 1.05rem;
+  display: grid;
+  gap: .45rem;
+  justify-items: start;
+  color: #7d1e17;
+}
+.quotaErrorBanner {
+  background: #fff8e8;
+  border-left-color: #b45309;
+  color: #6b3406;
+}
+.errorBannerTitle {
+  font-size: .875rem;
+  font-weight: 800;
+}
+.errorBannerText {
+  font-size: .85rem;
+  line-height: 1.5;
+}
+.errorActionBtn {
+  margin-top: .25rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 2.35rem;
+  padding: .38rem .85rem;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .8rem;
+  font-weight: 700;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.errorActionBtn:hover {
+  background: #fbf2d6;
 }
 
 @media (max-width: 960px) {

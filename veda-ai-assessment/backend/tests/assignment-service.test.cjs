@@ -73,6 +73,11 @@ test('only terminal MongoDB failure produces the existing FAILED contract', asyn
   await assert.rejects(AssignmentService.getAssignmentResult('id'), /FAILED: Generation failed/);
 });
 
+test('quota failure category surfaces a clear quota limit exceeded message', async t => {
+  t.mock.method(Assignment, 'findById', async () => ({ status: 'failed', generationId: 'generation', failureCategory: 'daily_quota' }));
+  await assert.rejects(AssignmentService.getAssignmentResult('id'), /FAILED: Gemini quota limit exceeded/);
+});
+
 test('a stale cached generation is ignored in favor of the current durable result', async t => {
   t.mock.method(Assignment, 'findById', async () => ({ status: 'completed', generationId: 'new' }));
   t.mock.method(redis, 'get', async () => JSON.stringify({ content: { stale: true }, assignment: { generationId: 'old' } }));

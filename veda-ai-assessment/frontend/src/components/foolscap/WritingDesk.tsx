@@ -251,7 +251,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
   const matchingPapers = papers.filter(paper => {
     const status = paper.status ?? "completed";
     return paper.title.toLowerCase().includes(search) &&
-      (filter === "All papers" || (filter === "Completed" ? status === "completed" : status === "pending" || status === "processing"));
+      (filter === "All papers" || status === "completed");
   });
   const active = matchingPapers.find(paper => paper._id === paperId) || matchingPapers[0];
 
@@ -406,7 +406,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
         </header>
         <div className={styles.file}>
           <div className={styles.fileTabs}>
-            {signedIn ? ["All papers", "Completed", "In progress"].map(item =>
+            {signedIn ? ["All papers", "Completed"].map(item =>
               <button key={item} type="button" aria-pressed={item === filter} onClick={() => { setFilter(item); captureEvent("paper_filter_changed", { filter: item }); }}>{item}</button>,
             ) : <strong>Your assignments</strong>}
           </div>

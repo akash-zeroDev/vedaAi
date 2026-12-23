@@ -1,6 +1,6 @@
 import type { Job } from 'bullmq';
 import { buildStructuredPrompt, parseAIResponse, type AssessmentPayload, type AssessmentResult } from '../utils/promptBuilder';
-import { AssessmentAttemptError, PermanentAssessmentError, classifyFailure, maximumAttempts, retryDelay } from '../utils/assessmentRetry';
+import { AssessmentAttemptError, PermanentAssessmentError, classifyFailure, maximumAttempts, retryDelay, userFacingFailureMessage } from '../utils/assessmentRetry';
 
 export type AssignmentStatus = 'pending' | 'processing' | 'completed' | 'failed';
 export interface AssignmentState {
@@ -26,7 +26,7 @@ export interface AssessmentStore {
   saveResult(id: string, generationId: string | undefined, content: AssessmentResult, tokenUsage: number): Promise<StoredResult>;
   // Atomic compare-and-set; only pending/processing assignments in this generation
   // can transition. A returned document is the claim to emit a terminal event.
-  transition(id: string, generationId: string | undefined, status: AssignmentStatus, tokenUsage?: number): Promise<AssignmentState | null>;
+  transition(id: string, generationId: string | undefined, status: AssignmentStatus, tokenUsage?: number, failureCategory?: string): Promise<AssignmentState | null>;
 }
 export interface ProcessorDependencies {
   store: AssessmentStore;
@@ -150,9 +150,13 @@ export async function handleAssessmentFailure(job: AssessmentJob, error: unknown
     await finish(job, existing, deps, true, job.attemptsMade || 1);
     return;
   }
-  const failed = await deps.store.transition(job.data.assignmentId, job.data.generationId, 'failed');
+  const failed = await deps.store.transition(job.data.assignmentId, job.data.generationId, 'failed', undefined, failure.category);
   if (failed) {
-    emit(deps, job, failed.userId, { status: 'failed', error: 'Generation failed for this assignment. Please try regenerating.' });
+    emit(deps, job, failed.userId, {
+      status: 'failed',
+      error: userFacingFailureMessage(failure.category),
+      failureCategory: failure.category,
+    });
     await invalidate(deps, job, failed.userId);
     try { await deps.clearFallbackKey?.(job); }
     catch { log(deps, job, { event: 'byok_cleanup_failed', category: 'cache', terminal: false }); }

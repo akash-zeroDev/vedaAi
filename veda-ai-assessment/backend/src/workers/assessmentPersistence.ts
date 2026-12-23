@@ -34,7 +34,13 @@ export const assessmentStore: AssessmentStore = {
       return saved;
     }
   },
-  transition: async (id, generationId, status, tokenUsage) => Assignment.findOneAndUpdate({
+  transition: async (id, generationId, status, tokenUsage, failureCategory) => Assignment.findOneAndUpdate({
     _id: id, ...generationFilter(generationId), status: { $in: ['pending', 'processing'] },
-  }, { $set: { status, ...(tokenUsage !== undefined && { tokenUsage }) } }, { new: true }).lean<AssignmentState | null>(),
+  }, {
+    $set: {
+      status,
+      ...(tokenUsage !== undefined && { tokenUsage }),
+      ...(failureCategory !== undefined && { failureCategory }),
+    },
+  }, { new: true }).lean<AssignmentState | null>(),
 };

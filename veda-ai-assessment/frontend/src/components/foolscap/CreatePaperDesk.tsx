@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { UploadCloud, Plus, Minus, X, ChevronDown, FileText } from "lucide-react";
+import { UploadCloud, Plus, Minus, X, ChevronDown, FileText, KeyRound, ExternalLink } from "lucide-react";
 import { useAssessmentStore } from "@/store/useAssessmentStore";
 import { useSocketStore } from "@/store/useSocketStore";
 import { useAssignmentLifecycle } from "@/hooks/useAssignmentLifecycle";
@@ -23,8 +23,11 @@ export function CreatePaperDesk() {
   const [dragActive, setDragActive] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [showFallbackKey, setShowFallbackKey] = useState(false);
+  const [highlightByok, setHighlightByok] = useState(false);
   const instructionsRef = useRef<HTMLTextAreaElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  const byokCardRef = useRef<HTMLElement>(null);
+  const byokInputRef = useRef<HTMLInputElement>(null);
 
   const {
     file,
@@ -132,6 +135,19 @@ export function CreatePaperDesk() {
 
   const isGenerating = status === "queued" || status === "processing" || status === "success";
   const activeError = validationError || errorMessage;
+  const isQuotaOrKeyError = !!errorMessage && /quota|limit|api key|429|rejected/i.test(errorMessage);
+
+  const focusByokField = () => {
+    captureEvent("byok_focus_clicked", { from_quota_error: isQuotaOrKeyError });
+    byokCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightByok(true);
+    setTimeout(() => {
+      byokInputRef.current?.focus();
+    }, 150);
+    setTimeout(() => {
+      setHighlightByok(false);
+    }, 1800);
+  };
 
   return (
     <div className={styles.desk}>
@@ -221,9 +237,27 @@ export function CreatePaperDesk() {
 
                   <form className={styles.createForm} onSubmit={handleSubmit} noValidate>
                     {activeError && (
-                      <p role="alert" className={styles.authError}>
-                        {activeError}
-                      </p>
+                      <div
+                        role="alert"
+                        className={isQuotaOrKeyError ? styles.quotaErrorBanner : styles.errorBanner}
+                      >
+                        <p className={styles.errorBannerTitle}>
+                          {isQuotaOrKeyError ? "Gemini quota limit exceeded" : "Could not generate paper"}
+                        </p>
+                        <p className={styles.errorBannerText}>{activeError}</p>
+                        {!validationError && (
+                          <button
+                            type="button"
+                            className={styles.errorActionBtn}
+                            onClick={focusByokField}
+                          >
+                            <KeyRound size={14} aria-hidden="true" />
+                            {fallbackApiKey.trim().length > 0
+                              ? "Update your Gemini API key"
+                              : "Enter your own Gemini API key"}
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     <div className={styles.createRow2}>
@@ -503,25 +537,33 @@ export function CreatePaperDesk() {
                   </div>
                 </aside>
 
-                <details className={styles.byokCard}>
-                  <summary className={styles.byokSummary}>
-                    <span>Fallback Gemini Key</span>
+                <section
+                  ref={byokCardRef}
+                  className={`${styles.byokCard} ${highlightByok ? styles.byokCardHighlight : ""}`}
+                  aria-labelledby="byok-heading"
+                >
+                  <div className={styles.byokHeader}>
+                    <h2 id="byok-heading" className={styles.byokTitle}>
+                      <KeyRound size={15} aria-hidden="true" />
+                      <span>Bring your own Gemini key</span>
+                    </h2>
                     <span
                       className={styles.byokStatus}
                       data-active={fallbackApiKey.trim().length > 0 ? "true" : "false"}
                     >
-                      {fallbackApiKey.trim().length > 0 ? "Set" : "Optional"}
+                      {fallbackApiKey.trim().length > 0 ? "Saved" : "Optional"}
                     </span>
-                  </summary>
+                  </div>
                   <div className={styles.byokBody}>
                     <p className={styles.byokNote}>
-                      Bring your own Gemini API key as a backup if our shared quota hits a limit. Saved only in this browser and never stored in our database.
+                      If Graphite’s shared quota hits a limit, we’ll automatically fall back to your Gemini key. Saved only in this browser — never stored in our database.
                     </p>
                     <label htmlFor="fallback-gemini-key" className={styles.visuallyHidden}>
                       Your Gemini API key
                     </label>
                     <div className={styles.byokInputRow}>
                       <input
+                        ref={byokInputRef}
                         id="fallback-gemini-key"
                         name="fallbackGeminiKey"
                         type={showFallbackKey ? "text" : "password"}
@@ -542,17 +584,28 @@ export function CreatePaperDesk() {
                         {showFallbackKey ? "Hide" : "Show"}
                       </button>
                     </div>
-                    {fallbackApiKey.trim().length > 0 && (
-                      <button
-                        type="button"
-                        className={styles.byokClear}
-                        onClick={() => handleFallbackKeyChange("")}
+                    <div className={styles.byokFooter}>
+                      <a
+                        href="https://aistudio.google.com/app/apikey"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.byokLink}
                       >
-                        Clear saved key
-                      </button>
-                    )}
+                        Get a free Gemini key
+                        <ExternalLink size={12} aria-hidden="true" />
+                      </a>
+                      {fallbackApiKey.trim().length > 0 && (
+                        <button
+                          type="button"
+                          className={styles.byokClear}
+                          onClick={() => handleFallbackKeyChange("")}
+                        >
+                          Clear key
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </details>
+                </section>
               </div>
             </div>
           )}

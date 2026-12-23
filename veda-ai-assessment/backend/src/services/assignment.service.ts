@@ -4,6 +4,7 @@ import { addAssessmentJob } from '../queues/assessmentQueue';
 import redisClient from '../config/redis';
 import crypto from 'crypto';
 import { assessmentStore, generationFilter, resultId } from '../workers/assessmentPersistence';
+import { userFacingFailureMessage } from '../utils/assessmentRetry';
 
 export const byokKey = (assignmentId: string, generationId?: string) =>
   `byok:${assignmentId}:${generationId ?? 'legacy'}`;
@@ -120,7 +121,7 @@ export class AssignmentService {
     const assignment = await Assignment.findById(id);
 
     if (!assignment) throw new Error('NOT_FOUND: Assignment not found');
-    if (assignment.status === 'failed') throw new Error('FAILED: Generation failed for this assignment. Please try regenerating.');
+    if (assignment.status === 'failed') throw new Error('FAILED: ' + userFacingFailureMessage(assignment.failureCategory));
     // A saved result can precede finalization. Never expose partial/stale generations.
     if (assignment.status !== 'completed') throw new Error('NOT_FOUND: Result not found for this assignment');
     const cachedData = await redisClient.get(cacheKey);
@@ -163,7 +164,7 @@ export class AssignmentService {
     const generationId = crypto.randomUUID();
     // Every regeneration owns a new token. Late retries of an older generation
     // cannot overwrite this assignment's state or emit a terminal notification.
-    await Assignment.findByIdAndUpdate(id, { $set: { status: 'pending', generationId, tokenUsage: 0 } });
+    await Assignment.findByIdAndUpdate(id, { $set: { status: 'pending', generationId, tokenUsage: 0 }, $unset: { failureCategory: 1 } });
     await Result.deleteMany({ assignmentId: id, ...generationFilter(assignment.generationId) });
 
     await redisClient.del(`assignments:user:${assignment.userId}`);

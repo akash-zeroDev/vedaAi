@@ -124,3 +124,21 @@ export function assessmentBackoff(attemptsMade: number, _type?: string, error?: 
 export function maximumAttempts(job: { opts: { attempts?: number } }): number {
   return Math.max(1, Math.min(MAX_ATTEMPTS, job.opts.attempts || 1));
 }
+
+const QUOTA_FAILURE_CATEGORIES = new Set([
+  'daily_quota',
+  'temporary_quota',
+  'quota_unavailable',
+  'quota_unknown',
+  'retry_delay_exceeds_budget',
+]);
+
+export function userFacingFailureMessage(category?: string): string {
+  if (category && QUOTA_FAILURE_CATEGORIES.has(category)) {
+    return 'Gemini quota limit exceeded. Please try again later, or add your own Gemini API key to generate immediately.';
+  }
+  if (category === 'credentials_or_permissions') {
+    return 'Gemini API key was rejected or lacks permission. Please enter a valid Gemini API key and try again.';
+  }
+  return 'Generation failed for this assignment. Please try regenerating.';
+}
