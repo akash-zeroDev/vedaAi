@@ -37,6 +37,7 @@ export function CreatePaperDesk() {
     totalQuestions,
     totalMarks,
     instructions,
+    includeAnswerKey,
     fallbackApiKey,
     status,
     errorMessage,
@@ -128,6 +129,7 @@ export function CreatePaperDesk() {
       section_count: questionTypes.length,
       has_file: !!file,
       has_instructions: instructions.trim().length > 0,
+      include_answer_key: Boolean(includeAnswerKey),
       has_byok_key: fallbackApiKey.trim().length > 0,
     });
     void submitAssignment();
@@ -491,6 +493,22 @@ export function CreatePaperDesk() {
                       </button>
                     </fieldset>
 
+                    <label className={styles.answerKeyOption} htmlFor="paper-include-answer-key">
+                      <input
+                        id="paper-include-answer-key"
+                        name="includeAnswerKey"
+                        type="checkbox"
+                        checked={Boolean(includeAnswerKey)}
+                        onChange={(e) => setFormField("includeAnswerKey", e.target.checked)}
+                      />
+                      <span className={styles.answerKeyOptionText}>
+                        <strong>Generate answer key</strong>
+                        <span>
+                          Optional. Drafts marks-aware answers, formulas, and derivations asynchronously after your question paper is ready.
+                        </span>
+                      </span>
+                    </label>
+
                     <div className={styles.createFooter}>
                       <Link href="/" className={styles.secondary}>
                         &larr; Back to Writing Desk
@@ -525,6 +543,10 @@ export function CreatePaperDesk() {
                     <div className={styles.blueprintRow}>
                       <span>Material</span>
                       <strong>{file ? file.name : instructions.trim() ? "Topic prompt" : "Not added yet"}</strong>
+                    </div>
+                    <div className={styles.blueprintRow}>
+                      <span>Answer key</span>
+                      <strong>{includeAnswerKey ? "Included" : "Not included"}</strong>
                     </div>
                     {questionTypes.map((qt, i) => (
                       <div key={i} className={styles.blueprintRow}>

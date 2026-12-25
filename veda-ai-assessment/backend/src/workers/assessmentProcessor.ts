@@ -1,5 +1,6 @@
 import type { Job } from 'bullmq';
 import { buildStructuredPrompt, parseAIResponse, type AssessmentPayload, type AssessmentResult } from '../utils/promptBuilder';
+import { refineAndTagAssessment } from '../utils/questionRefiner';
 import { AssessmentAttemptError, PermanentAssessmentError, classifyFailure, maximumAttempts, retryDelay, userFacingFailureMessage } from '../utils/assessmentRetry';
 
 export type AssignmentStatus = 'pending' | 'processing' | 'completed' | 'failed';
@@ -8,6 +9,8 @@ export interface AssignmentState {
   userId: string;
   status: AssignmentStatus;
   generationId?: string;
+  includeAnswerKey?: boolean;
+  questionTypes?: Array<string | { type: string; count: number; marks: number }>;
 }
 export interface StoredResult {
   _id: unknown;
@@ -33,6 +36,7 @@ export interface ProcessorDependencies {
   generate(contents: any[], job?: AssessmentJob): Promise<{ text: string; tokenUsage: number }>;
   invalidate(assignmentId: string, userId: string): Promise<unknown>;
   cacheResult?(job: AssessmentJob, content: AssessmentResult): Promise<unknown>;
+  enqueueAnswerKey?(job: AssessmentJob, assignment: AssignmentState, content: AssessmentResult): Promise<unknown>;
   clearFallbackKey?(job: AssessmentJob): Promise<unknown>;
   emit(event: 'assignment:updated', payload: Record<string, unknown>, userId: string): void;
   log(fields: Record<string, unknown>): void;
@@ -71,8 +75,14 @@ async function finish(job: AssessmentJob, result: StoredResult, deps: ProcessorD
   if (assignment) {
     emit(deps, job, assignment.userId, { status: 'completed', data: result.content });
     await invalidate(deps, job, assignment.userId);
-    try { await deps.clearFallbackKey?.(job); }
-    catch { log(deps, job, { event: 'byok_cleanup_failed', category: 'cache', terminal: false }); }
+    if (assignment.includeAnswerKey && deps.enqueueAnswerKey) {
+      // Keep the ephemeral BYOK key alive for Stage 2; Stage 2 deletes it on terminal state.
+      try { await deps.enqueueAnswerKey(job, assignment, result.content); }
+      catch { log(deps, job, { event: 'answer_key_enqueue_failed', category: 'queue_infrastructure', terminal: false }); }
+    } else {
+      try { await deps.clearFallbackKey?.(job); }
+      catch { log(deps, job, { event: 'byok_cleanup_failed', category: 'cache', terminal: false }); }
+    }
     try { await deps.cacheResult?.(job, result.content); }
     catch { log(deps, job, { event: 'result_cache_write_failed', category: 'cache', terminal: false }); }
   }
@@ -104,6 +114,7 @@ export function createAssessmentProcessor(deps: ProcessorDependencies) {
       const { text, tokenUsage } = await deps.generate(contents, job);
       const parsedContent = parseAIResponse(text);
       if (!validAssessment(parsedContent)) throw new PermanentAssessmentError({ category: 'invalid_response', retryable: false });
+      const refinedContent = refineAndTagAssessment(parsedContent);
 
       // Regeneration may have superseded this job while Gemini was running.
       const current = await deps.store.loadAssignment(job.data.assignmentId);
@@ -111,7 +122,7 @@ export function createAssessmentProcessor(deps: ProcessorDependencies) {
         log(deps, job, { event: 'generation_superseded', outcome: 'superseded', terminal: true });
         return { success: false, superseded: true };
       }
-      const result = await deps.store.saveResult(job.data.assignmentId, job.data.generationId, parsedContent, tokenUsage);
+      const result = await deps.store.saveResult(job.data.assignmentId, job.data.generationId, refinedContent, tokenUsage);
       return await finish(job, result, deps, false);
     } catch (error: unknown) {
       const failure = classifyFailure(error);

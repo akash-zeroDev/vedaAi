@@ -8,6 +8,7 @@ import { connectDB } from './config/db';
 import redisClient from './config/redis';
 import assignmentRoutes from './routes/assignmentRoutes';
 import './workers/assessmentWorker';
+import './workers/answerKeyWorker';
 import { assignmentRoom, verifyAssignmentAccess } from './utils/assignmentAccess';
 
 const app = express();

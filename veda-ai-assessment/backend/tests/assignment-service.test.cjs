@@ -6,10 +6,13 @@ const mongoose = require('mongoose');
 // Block production queue/Redis initialization before loading the service.
 const redis = { get: async () => null, set: async () => 'OK', del: async () => 1 };
 const queued = [];
+const queuedAnswerKeys = [];
 const addAssessmentJob = async (...args) => { queued.push(args); return { id: 'queued-job' }; };
+const addAnswerKeyBatchJobs = async (...args) => { queuedAnswerKeys.push(args); return []; };
 for (const [path, exports] of [
   ['../src/config/redis', { __esModule: true, default: redis }],
   ['../src/queues/assessmentQueue', { addAssessmentJob }],
+  ['../src/queues/answerKeyQueue', { addAnswerKeyBatchJobs }],
 ]) {
   const filename = require.resolve(path);
   const mock = new Module(filename);
@@ -99,4 +102,83 @@ test('legacy completed assignments without generation metadata remain readable',
   });
   const response = await AssignmentService.getAssignmentResult('id');
   assert.equal(response._id, 'legacy-result');
+});
+
+test('triggerAnswerKey returns 409 PROMPT_VERSION_MISMATCH for incompatible stored versions without forceRegenerate', async t => {
+  t.mock.method(Assignment, 'findById', async () => ({
+    _id: 'a1',
+    userId: 'u1',
+    status: 'completed',
+    generationId: 'gen-1',
+    questionTypes: [{ type: 'Short Answer', count: 1, marks: 3 }],
+  }));
+  t.mock.method(Result, 'findOne', () => ({
+    lean: async () => ({
+      _id: 'r1',
+      content: { sections: [{ sectionTitle: 'Section A', instructions: '', questions: [{ questionId: 'S1-Q1', globalNumber: 1, questionText: 'Explain.', difficulty: 'Easy', marks: 3 }] }] },
+      answerKey: { promptVersion: '0.1.0', status: 'completed', items: {} },
+    }),
+  }));
+  const res = await AssignmentService.triggerAnswerKey('a1');
+  assert.equal(res.httpStatus, 409);
+  assert.equal(res.body.code, 'PROMPT_VERSION_MISMATCH');
+});
+
+test('triggerAnswerKey returns enqueuedBatches: 0 when all answers are already completed', async t => {
+  queuedAnswerKeys.length = 0;
+  const { ANSWER_KEY_PROMPT_VERSION } = require('../src/utils/answerKeyPromptBuilder');
+  t.mock.method(Assignment, 'findById', async () => ({
+    _id: 'a1',
+    userId: 'u1',
+    status: 'completed',
+    generationId: 'gen-1',
+    questionTypes: [{ type: 'Short Answer', count: 1, marks: 3 }],
+  }));
+  t.mock.method(Result, 'findOne', () => ({
+    lean: async () => ({
+      _id: 'r1',
+      content: { sections: [{ sectionTitle: 'Section A', instructions: '', questions: [{ questionId: 'S1-Q1', globalNumber: 1, questionText: 'Explain.', difficulty: 'Easy', marks: 3 }] }] },
+      answerKey: {
+        promptVersion: ANSWER_KEY_PROMPT_VERSION,
+        status: 'completed',
+        items: { 'S1-Q1': { questionId: 'S1-Q1', status: 'completed', answer: 'Done.' } },
+      },
+    }),
+  }));
+  const res = await AssignmentService.triggerAnswerKey('a1');
+  assert.equal(res.httpStatus, 200);
+  assert.equal(res.body.enqueuedBatches, 0);
+  assert.equal(queuedAnswerKeys.length, 0);
+});
+
+test('triggerAnswerKey supports older papers without answerKey and enqueues only missing questions', async t => {
+  queuedAnswerKeys.length = 0;
+  t.mock.method(Assignment, 'findById', async () => ({
+    _id: 'legacy-1',
+    userId: 'u1',
+    status: 'completed',
+    questionTypes: [{ type: 'Short Answer', count: 2, marks: 3 }],
+  }));
+  t.mock.method(Result, 'findOne', () => ({
+    lean: async () => ({
+      _id: 'r-legacy',
+      content: {
+        sections: [{
+          sectionTitle: 'Section A',
+          instructions: '',
+          questions: [
+            { questionText: 'Define inertia.', difficulty: 'Easy', marks: 2 },
+            { questionText: 'State Newton second law.', difficulty: 'Easy', marks: 3 },
+          ],
+        }],
+      },
+    }),
+  }));
+  t.mock.method(Result, 'updateOne', async () => ({ modifiedCount: 1 }));
+  t.mock.method(Assignment, 'updateOne', async () => ({ modifiedCount: 1 }));
+  const res = await AssignmentService.triggerAnswerKey('legacy-1');
+  assert.equal(res.httpStatus, 202);
+  assert.equal(res.body.pendingQuestions, 2);
+  assert.equal(queuedAnswerKeys.length, 1);
+  assert.equal(queuedAnswerKeys[0][0][0].questionPaperGenerationId, 'legacy');
 });

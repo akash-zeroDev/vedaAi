@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createAssignment, getAssignments, getAssignmentResult, deleteAssignment, regenerateAssignment } from '../controllers/assignmentController';
+import { createAssignment, getAssignments, getAssignmentResult, deleteAssignment, regenerateAssignment, triggerAnswerKey } from '../controllers/assignmentController';
 
 import multer from 'multer';
 import Assignment from '../models/Assignment';
@@ -29,6 +29,7 @@ router.param('id', async (_req, res, next, id) => {
 
 router.post('/', upload.single('file'), createAssignment);
 router.post('/:id/regenerate', regenerateAssignment);
+router.post('/:id/answer-key', triggerAnswerKey);
 router.get('/', getAssignments);
 router.get('/:id/result', getAssignmentResult);
 router.delete('/:id', deleteAssignment);

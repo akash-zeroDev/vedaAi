@@ -1,5 +1,14 @@
 import mongoose, { Document, Schema, Model } from 'mongoose';
 
+export type AnswerKeyStatus = 'not_requested' | 'pending' | 'processing' | 'completed' | 'partial' | 'failed';
+
+export interface TokenUsageSummary {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  usageAvailable: boolean;
+}
+
 export interface IAssignment extends Document {
   userId?: string;
   title: string;
@@ -17,6 +26,13 @@ export interface IAssignment extends Document {
   tokenUsage?: number;
   generationId?: string;
   status: 'pending' | 'processing' | 'completed' | 'failed';
+  includeAnswerKey?: boolean;
+  answerKeyStatus?: AnswerKeyStatus;
+  answerKeyPromptVersion?: string;
+  answerKeyTotalQuestions?: number;
+  answerKeyCompletedCount?: number;
+  answerKeyTokenUsage?: TokenUsageSummary;
+  answerKeyFailureCategory?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -42,6 +58,22 @@ const AssignmentSchema: Schema = new Schema({
   },
   tokenUsage: { type: Number, default: 0 },
   generationId: { type: String },
+  includeAnswerKey: { type: Boolean, default: false },
+  answerKeyStatus: {
+    type: String,
+    enum: ['not_requested', 'pending', 'processing', 'completed', 'partial', 'failed'],
+    default: 'not_requested',
+  },
+  answerKeyPromptVersion: { type: String },
+  answerKeyTotalQuestions: { type: Number, default: 0 },
+  answerKeyCompletedCount: { type: Number, default: 0 },
+  answerKeyTokenUsage: {
+    inputTokens: { type: Number, default: 0 },
+    outputTokens: { type: Number, default: 0 },
+    totalTokens: { type: Number, default: 0 },
+    usageAvailable: { type: Boolean, default: false },
+  },
+  answerKeyFailureCategory: { type: String },
 }, { timestamps: true });
 
 const Assignment: Model<IAssignment> = mongoose.models.Assignment || mongoose.model<IAssignment>('Assignment', AssignmentSchema);

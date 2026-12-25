@@ -111,6 +111,7 @@ export const useAssignmentLifecycle = (options?: LifecycleOptions) => {
       formData.append('totalQuestions', (store.totalQuestions > 0 ? store.totalQuestions : 10).toString());
       formData.append('totalMarks', (store.totalMarks > 0 ? store.totalMarks : 50).toString());
       formData.append('questionTypes', JSON.stringify(store.questionTypes.length > 0 ? store.questionTypes : [{ type: 'Multiple Choice', count: 10, marks: 50 }]));
+      formData.append('includeAnswerKey', String(Boolean(store.includeAnswerKey)));
 
       if (store.file) {
         formData.append('file', store.file);

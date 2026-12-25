@@ -6,8 +6,12 @@ import { generateAIContent } from '../utils/llmRouter';
 import { assessmentBackoff, maximumAttempts } from '../utils/assessmentRetry';
 import { assessmentStore } from './assessmentPersistence';
 import { assessmentQueue } from '../queues/assessmentQueue';
+import { addAnswerKeyBatchJobs } from '../queues/answerKeyQueue';
 import { assignmentRoom } from '../utils/assignmentAccess';
 import { byokKey } from '../services/assignment.service';
+import { classifyAndBatchQuestions } from '../utils/answerKeyBatcher';
+import { ANSWER_KEY_PROMPT_VERSION } from '../utils/answerKeyPromptBuilder';
+import { initializeAnswerKey } from './answerKeyPersistence';
 import { createAssessmentProcessor, handleAssessmentFailure, reconcileFailedBatch, type ProcessorDependencies } from './assessmentProcessor';
 
 const assignmentSchema = {
@@ -68,6 +72,29 @@ const dependencies: ProcessorDependencies = {
     return generateAIContent(contents, assignmentSchema, fallbackKey);
   },
   clearFallbackKey: job => cacheOperation(redisClient.del(byokKey(job.data.assignmentId, job.data.generationId))),
+  enqueueAnswerKey: async (job, assignment, content) => {
+    const generationId = job.data.generationId;
+    if (!generationId) return;
+    const batches = classifyAndBatchQuestions(content, assignment.questionTypes ?? job.data.payload.questionTypes);
+    const totalQuestions = batches.reduce((sum, batch) => sum + batch.questions.length, 0);
+    if (totalQuestions === 0 || batches.length === 0) return;
+
+    await initializeAnswerKey({
+      assignmentId: job.data.assignmentId,
+      questionPaperGenerationId: generationId,
+      promptVersion: ANSWER_KEY_PROMPT_VERSION,
+      totalQuestions,
+      totalBatches: batches.length,
+    });
+    await addAnswerKeyBatchJobs(
+      batches.map(batch => ({
+        assignmentId: job.data.assignmentId,
+        questionPaperGenerationId: generationId,
+        promptVersion: ANSWER_KEY_PROMPT_VERSION,
+        batch,
+      })),
+    );
+  },
   invalidate: (id, userId) => cacheOperation(redisClient.del('assignments:all', `assignments:user:${userId}`, `assignment:result:${id}`)),
   cacheResult: (job, content) => {
     const hash = job.data.payload.llmHash;

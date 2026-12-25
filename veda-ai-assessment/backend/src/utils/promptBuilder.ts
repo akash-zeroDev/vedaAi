@@ -12,6 +12,9 @@ export interface AssessmentResult {
     instruction?: string;
     instructions?: string;
     questions: Array<{
+      questionId?: string;
+      globalNumber?: number;
+      questionType?: string;
       text?: string;
       questionText?: string;
       difficulty: string;

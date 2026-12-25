@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { GoogleGenerativeAIFetchError } = require('@google/generative-ai');
-const { generateAIContent } = require('../src/utils/llmRouter');
+const { generateAIContent, generateAIContentWithUsage } = require('../src/utils/llmRouter');
 const { classifyFailure } = require('../src/utils/assessmentRetry');
 
 test('Gemini transport preserves the model, schema, inline material and total tokens', async t => {
@@ -100,4 +100,29 @@ test('BYOK fallback is skipped for non-quota 400 invalid requests', async t => {
   });
   await assert.rejects(generateAIContent(['prompt'], undefined, 'user-byok-key'), error => error.status === 400);
   assert.deepEqual(usedKeys, ['primary-test-key']);
+});
+
+test('generateAIContentWithUsage captures input, output, total tokens and passes maxOutputTokens', async t => {
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.generationConfig.maxOutputTokens, 4096);
+    return new Response(JSON.stringify({
+      candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"answers":[]}' }] } }],
+      usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 340, totalTokenCount: 460 },
+    }));
+  });
+  const res = await generateAIContentWithUsage(['prompt'], { type: 'object' }, undefined, { maxOutputTokens: 4096 });
+  assert.deepEqual(res, {
+    text: '{"answers":[]}',
+    tokenUsage: 460,
+    usage: { inputTokens: 120, outputTokens: 340, totalTokens: 460, available: true },
+  });
+});
+
+test('generateAIContentWithUsage marks usage unavailable when metadata is absent', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+    candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"answers":[]}' }] } }],
+  })));
+  const res = await generateAIContentWithUsage(['prompt']);
+  assert.deepEqual(res.usage, { inputTokens: 0, outputTokens: 0, totalTokens: 0, available: false });
 });

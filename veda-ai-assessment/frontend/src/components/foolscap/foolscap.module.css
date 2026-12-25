@@ -1249,6 +1249,115 @@
   display: none;
 }
 
+.answerKeyOption {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  padding: .9rem 1rem;
+  border: 1px solid #cfd6db;
+  background: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+}
+.answerKeyOption:hover {
+  border-color: #879fad;
+}
+.answerKeyOption input[type="checkbox"] {
+  margin-top: .2rem;
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--red);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.answerKeyOptionText {
+  display: grid;
+  gap: .2rem;
+  line-height: 1.45;
+}
+.answerKeyOptionText strong {
+  font-size: .92rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.answerKeyOptionText span {
+  font-size: .8rem;
+  color: var(--muted);
+}
+
+.previewAnswerBadge {
+  font-size: .78rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.previewAnswerBadge[data-status="completed"] {
+  color: #2c5e36;
+}
+.previewAnswerBadge[data-status="partial"],
+.previewAnswerBadge[data-status="failed"] {
+  color: #8a231c;
+}
+
+.agedToolbarLeft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+.agedTabs {
+  display: inline-flex;
+  border: 1.5px solid rgba(74, 52, 24, 0.55);
+  background: rgba(252, 245, 224, 0.55);
+}
+.agedTab {
+  padding: .3rem .7rem;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: #5b4933;
+  transition: background-color .15s, color .15s;
+}
+.agedTab[aria-selected="true"] {
+  background: #2b2114;
+  color: #fbf2d6;
+}
+.agedPrintGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+}
+.agedPrintSelect {
+  min-height: 2.35rem;
+  padding: .3rem .55rem;
+  border: 1.5px solid rgba(74, 52, 24, 0.58);
+  background: rgba(252, 245, 224, 0.72);
+  color: #2b2114;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.agedNotice {
+  border-left: 3px solid #96251d;
+  background: rgba(150, 37, 29, 0.08);
+  padding: .75rem 1rem;
+  margin-bottom: 1.1rem;
+  color: #5d1b15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem;
+  font-size: .88rem;
+}
+.printPageBreak {
+  break-before: page;
+  page-break-before: always;
+  margin-top: 2rem;
+}
+
 @media print {
   .desk[data-printing-paper="true"] {
     background: white;

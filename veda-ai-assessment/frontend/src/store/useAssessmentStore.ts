@@ -6,7 +6,51 @@ export interface QuestionType {
   marks: number;
 }
 
+export type AnswerKeyStatus = 'not_requested' | 'pending' | 'processing' | 'completed' | 'partial' | 'failed';
+export type AnswerQuestionType = 'mcq' | 'very_short' | 'short' | 'long' | 'numerical' | 'derivation';
+
+export interface TokenUsageSummary {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  usageAvailable: boolean;
+}
+
+export interface AnswerKeyItem {
+  questionId: string;
+  globalNumber: number;
+  sectionIndex: number;
+  questionIndex: number;
+  questionType: AnswerQuestionType;
+  classificationSource?: 'metadata' | 'options' | 'heuristic' | 'default';
+  isMultiCorrect?: boolean;
+  marks: number;
+  format: 'direct' | 'points' | 'paragraph' | 'steps';
+  correctOptionNumbers?: number[];
+  answer: string;
+  status: 'completed' | 'failed';
+  promptVersion: string;
+  generatedAt: string;
+}
+
+export interface AnswerKeyData {
+  status: Exclude<AnswerKeyStatus, 'not_requested'>;
+  questionPaperGenerationId: string;
+  promptVersion: string;
+  totalQuestions: number;
+  completedCount: number;
+  totalBatches: number;
+  completedBatches: string[];
+  failedBatches: string[];
+  failedQuestionIds: string[];
+  tokenUsage: TokenUsageSummary;
+  items: Record<string, AnswerKeyItem>;
+  updatedAt?: string;
+}
+
 export interface Question {
+  questionId?: string;
+  globalNumber?: number;
   text: string;
   questionText?: string;
   difficulty: 'Easy' | 'Moderate' | 'Medium' | 'Hard';
@@ -33,6 +77,7 @@ export interface FormData {
   totalQuestions: number;
   totalMarks: number;
   instructions: string;
+  includeAnswerKey: boolean;
   fallbackApiKey: string;
 }
 
@@ -62,6 +107,7 @@ export const useAssessmentStore = create<AssessmentStore>((set) => ({
   totalQuestions: 0,
   totalMarks: 0,
   instructions: '',
+  includeAnswerKey: false,
   fallbackApiKey: '',
   assignmentId: null,
   generationId: null,
@@ -90,6 +136,7 @@ export const useAssessmentStore = create<AssessmentStore>((set) => ({
     totalQuestions: 0,
     totalMarks: 0,
     instructions: '',
+    includeAnswerKey: false,
     assignmentId: null,
     generationId: null,
     status: 'idle',

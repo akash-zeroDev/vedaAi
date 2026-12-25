@@ -3,6 +3,8 @@ import { connectToDatabase } from '@/lib/mongoose';
 import Assignment from '@/lib/models/Assignment';
 import Result from '@/lib/models/Result';
 
+export type AnswerKeyStatus = 'not_requested' | 'pending' | 'processing' | 'completed' | 'partial' | 'failed';
+
 export type PaperSummary = {
   _id: string;
   title: string;
@@ -11,6 +13,10 @@ export type PaperSummary = {
   dueDate?: string;
   totalQuestions?: number;
   totalMarks?: number;
+  includeAnswerKey?: boolean;
+  answerKeyStatus?: AnswerKeyStatus;
+  answerKeyCompletedCount?: number;
+  answerKeyTotalQuestions?: number;
 };
 
 /**
@@ -20,7 +26,7 @@ export async function getUserAssignments(userId: string): Promise<PaperSummary[]
   await connectToDatabase();
   const docs = await Assignment.find({ userId })
     .sort({ createdAt: -1 })
-    .select('title status createdAt dueDate totalQuestions totalMarks')
+    .select('title status createdAt dueDate totalQuestions totalMarks includeAnswerKey answerKeyStatus answerKeyCompletedCount answerKeyTotalQuestions')
     .lean();
 
   return docs.map((doc: any) => ({
@@ -31,6 +37,10 @@ export async function getUserAssignments(userId: string): Promise<PaperSummary[]
     dueDate: doc.dueDate,
     totalQuestions: typeof doc.totalQuestions === 'number' ? doc.totalQuestions : undefined,
     totalMarks: typeof doc.totalMarks === 'number' ? doc.totalMarks : undefined,
+    includeAnswerKey: Boolean(doc.includeAnswerKey),
+    answerKeyStatus: doc.answerKeyStatus || 'not_requested',
+    answerKeyCompletedCount: typeof doc.answerKeyCompletedCount === 'number' ? doc.answerKeyCompletedCount : undefined,
+    answerKeyTotalQuestions: typeof doc.answerKeyTotalQuestions === 'number' ? doc.answerKeyTotalQuestions : undefined,
   }));
 }
 

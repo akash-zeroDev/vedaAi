@@ -16,6 +16,9 @@ export const createAssignment = async (req: Request, res: Response): Promise<voi
     }
     if (typeof body.totalQuestions === 'string') body.totalQuestions = Number(body.totalQuestions);
     if (typeof body.totalMarks === 'string') body.totalMarks = Number(body.totalMarks);
+    if (typeof body.includeAnswerKey === 'string') {
+      body.includeAnswerKey = body.includeAnswerKey === 'true';
+    }
 
     const parseResult = createAssignmentSchema.safeParse(body);
 
@@ -105,6 +108,25 @@ export const regenerateAssignment = async (req: Request, res: Response): Promise
     console.error('Error regenerating assignment:', error);
     if (error.message.startsWith('NOT_FOUND')) {
       res.status(404).json({ error: error.message.replace('NOT_FOUND: ', '') });
+    } else {
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  }
+};
+
+export const triggerAnswerKey = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const fallbackApiKey = readFallbackApiKey(req);
+    const forceRegenerate = Boolean(req.body?.forceRegenerate === true);
+    const result = await AssignmentService.triggerAnswerKey(id as string, fallbackApiKey, { forceRegenerate });
+    res.status(result.httpStatus).json(result.body);
+  } catch (error: any) {
+    console.error('Error triggering answer key:', error);
+    if (error.message?.startsWith('NOT_FOUND')) {
+      res.status(404).json({ error: error.message.replace('NOT_FOUND: ', '') });
+    } else if (error.message?.startsWith('FAILED')) {
+      res.status(400).json({ error: error.message.replace('FAILED: ', '') });
     } else {
       res.status(500).json({ error: 'Internal server error' });
     }

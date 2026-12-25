@@ -16,6 +16,7 @@ export const createAssignmentSchema = z.object({
     ])
   ).nonempty(),
   instructions: z.string().optional(),
+  includeAnswerKey: z.boolean().optional().default(false),
 });
 
 export type CreateAssignmentInput = z.infer<typeof createAssignmentSchema>;

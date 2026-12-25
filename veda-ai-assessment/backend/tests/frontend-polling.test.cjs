@@ -107,3 +107,50 @@ test('Socket.IO ignores late terminal events from an older generation and preser
   assert.deepEqual(h.navigations, ['/dashboard/output/assignment']);
   h.cleanup();
 });
+
+test('submitAssignment sends includeAnswerKey as false by default and true when checked', async () => {
+  for (const flag of [undefined, false, true]) {
+    let sentForm;
+    const store = {
+      status: 'idle',
+      assignmentId: null,
+      generationId: null,
+      includeAnswerKey: flag,
+      title: 'Test',
+      dueDate: '2027-01-01',
+      instructions: 'Physics',
+      totalQuestions: 2,
+      totalMarks: 4,
+      questionTypes: [{ type: 'Single Correct', count: 2, marks: 2 }],
+      setResultData() {},
+      setJobStatus() {},
+    };
+    const imports = {
+      react: { useEffect: () => {} },
+      'next/navigation': { useRouter: () => ({ push() {} }), useParams: () => ({}) },
+      '@/store/useAssessmentStore': {
+        useAssessmentStore: Object.assign(() => store, { setState: () => {} }),
+      },
+      '@/store/useSocketStore': { useSocketStore: () => ({ socket: null, connect: () => {} }) },
+      '@/lib/api': {
+        apiFetch: async (_url, opts) => {
+          sentForm = opts.body;
+          return { ok: true, status: 201, json: async () => ({ assignmentId: 'a1', generationId: 'g1' }) };
+        },
+      },
+    };
+    const exports = {};
+    vm.runInNewContext(compiled, {
+      exports,
+      FormData,
+      require: name => imports[name],
+      AbortSignal,
+      AbortController,
+      console: { warn() {}, error() {} },
+      setTimeout,
+      clearTimeout,
+    });
+    await exports.useAssignmentLifecycle().submitAssignment();
+    assert.equal(sentForm.get('includeAnswerKey'), String(Boolean(flag)));
+  }
+});

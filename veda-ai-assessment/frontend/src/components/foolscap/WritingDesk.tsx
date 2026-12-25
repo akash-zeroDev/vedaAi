@@ -9,9 +9,13 @@ import { apiFetch } from "@/lib/api";
 import { captureEvent, resetAnalytics } from "@/lib/analytics";
 import type { PaperSummary } from "@/lib/assignments";
 import AssessmentRenderer, { type Section } from "@/components/output/AssessmentRenderer";
+import AnswerKeyRenderer from "@/components/output/AnswerKeyRenderer";
 import StudentHeader from "@/components/output/StudentHeader";
+import type { AnswerKeyData, AnswerKeyStatus } from "@/store/useAssessmentStore";
 import { useSocketStore } from "@/store/useSocketStore";
 import styles from "./foolscap.module.css";
+
+const BYOK_STORAGE_KEY = "graphite_fallback_gemini_key";
 
 type Profile = {
   name?: string | null;
@@ -21,11 +25,18 @@ type Profile = {
   className?: string | null;
 };
 type Paper = PaperSummary;
+type PrintMode = "paper" | "answer_key" | "both";
 type LoadedPaper = {
   sections: Section[];
   title: string;
   totalMarks?: number;
   createdAt?: string;
+  generationId?: string;
+  answerKey?: AnswerKeyData | null;
+  answerKeyStatus: AnswerKeyStatus;
+  answerKeyCompletedCount?: number;
+  answerKeyTotalQuestions?: number;
+  printMode?: PrintMode;
 };
 
 const samples = [
@@ -219,15 +230,30 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
       <footer className={styles.footer}><Wordmark /><a href="#top">Back to Writing Desk</a></footer>
       {printPaper && (
         <div className={styles.printSheet}>
-          <StudentHeader
-            totalMarks={printPaper.totalMarks}
-            schoolName={user?.schoolName || undefined}
-            className={user?.className || undefined}
-            assignmentTitle={printPaper.title}
-          />
-          <div className="mt-6">
-            <AssessmentRenderer data={printPaper.sections} />
-          </div>
+          {(printPaper.printMode !== "answer_key") && (
+            <>
+              <StudentHeader
+                totalMarks={printPaper.totalMarks}
+                schoolName={user?.schoolName || undefined}
+                className={user?.className || undefined}
+                assignmentTitle={printPaper.title}
+              />
+              <div className="mt-6">
+                <AssessmentRenderer data={printPaper.sections} />
+              </div>
+            </>
+          )}
+          {(printPaper.printMode === "answer_key" || printPaper.printMode === "both") && printPaper.answerKey && (
+            <div className={printPaper.printMode === "both" ? styles.printPageBreak : undefined}>
+              <div className="mb-4 text-center">
+                <h1 className="text-xl font-bold text-[#202020]">{printPaper.title}</h1>
+                {printPaper.totalMarks !== undefined && (
+                  <p className="text-sm text-[#525252]">Maximum Marks: {printPaper.totalMarks}</p>
+                )}
+              </div>
+              <AnswerKeyRenderer sections={printPaper.sections} answerKey={printPaper.answerKey} />
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -271,17 +297,45 @@ async function fetchPaperResult(paper: Paper, signal: AbortSignal): Promise<Load
 
   const rawContent = data.content ?? data;
   const sections: Section[] = Array.isArray(rawContent) ? rawContent : rawContent?.sections ?? [];
+  const answerKey: AnswerKeyData | null = data.answerKey ?? null;
+  const answerKeyStatus: AnswerKeyStatus = answerKey?.status ?? data.assignment?.answerKeyStatus ?? "not_requested";
   return {
     sections,
     title: data.assignment?.title || paper.title,
     totalMarks: data.assignment?.totalMarks ?? paper.totalMarks,
     createdAt: data.assignment?.createdAt ?? paper.createdAt,
+    generationId: data.assignment?.generationId,
+    answerKey,
+    answerKeyStatus,
+    answerKeyCompletedCount: answerKey?.completedCount ?? data.assignment?.answerKeyCompletedCount,
+    answerKeyTotalQuestions: answerKey?.totalQuestions ?? data.assignment?.answerKeyTotalQuestions,
   };
+}
+
+function formatAnswerKeyBadge(paper: { answerKeyStatus?: AnswerKeyStatus; answerKeyCompletedCount?: number; answerKeyTotalQuestions?: number }): string | null {
+  switch (paper.answerKeyStatus) {
+    case "completed":
+      return "Answer key ready";
+    case "pending":
+    case "processing":
+      return paper.answerKeyTotalQuestions
+        ? `Drafting answer key (${paper.answerKeyCompletedCount ?? 0}/${paper.answerKeyTotalQuestions})`
+        : "Drafting answer key…";
+    case "partial":
+      return paper.answerKeyTotalQuestions
+        ? `Answer key partial (${paper.answerKeyCompletedCount ?? 0}/${paper.answerKeyTotalQuestions})`
+        : "Answer key partial";
+    case "failed":
+      return "Answer key failed";
+    default:
+      return null;
+  }
 }
 
 function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChange }: {
   signedIn: boolean; user: Profile | null; createHref: string; initialPapers?: Paper[]; onPrintPaperChange: (paper: LoadedPaper | null) => void;
 }) {
+  const { socket, connect } = useSocketStore();
   const [papers, setPapers] = useState<Paper[]>(() => initialPapers ?? []);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All papers");
@@ -293,6 +347,11 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
   const [openedPaper, setOpenedPaper] = useState<Paper | null>(null);
   const [modalStatus, setModalStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [modalError, setModalError] = useState<string | null>(null);
+  const [modalView, setModalView] = useState<"paper" | "answer_key">("paper");
+  const [printMode, setPrintMode] = useState<PrintMode>("paper");
+  const [answerKeyBusy, setAnswerKeyBusy] = useState(false);
+  const [answerKeyNotice, setAnswerKeyNotice] = useState<string | null>(null);
+  const [promptMismatch, setPromptMismatch] = useState<{ storedVersion: string; currentVersion: string } | null>(null);
   const [loadedPapers, setLoadedPapers] = useState<Record<string, LoadedPaper>>({});
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
@@ -333,6 +392,10 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
     fetchAbortRef.current?.abort();
     setOpenedPaper(paper);
     setModalError(null);
+    setModalView("paper");
+    setPrintMode("paper");
+    setAnswerKeyNotice(null);
+    setPromptMismatch(null);
     captureEvent("paper_opened", { paper_id: paper._id, status: paper.status ?? "completed" });
 
     const dialog = dialogRef.current;
@@ -403,9 +466,86 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
     setOpenedPaper(null);
     setModalStatus("idle");
     setModalError(null);
+    setModalView("paper");
+    setAnswerKeyNotice(null);
+    setPromptMismatch(null);
   };
 
-  const handlePrint = () => {
+  const refreshPaperResult = async (paper: Paper, signal?: AbortSignal) => {
+    const result = await fetchPaperResult(
+      paper,
+      signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
+    );
+    if (signal?.aborted) return;
+    setLoadedPapers(prev => ({ ...prev, [paper._id]: result }));
+    setPapers(prev => prev.map(p => p._id === paper._id ? {
+      ...p,
+      answerKeyStatus: result.answerKeyStatus,
+      answerKeyCompletedCount: result.answerKeyCompletedCount,
+      answerKeyTotalQuestions: result.answerKeyTotalQuestions,
+    } : p));
+  };
+
+  const handleTriggerAnswerKey = async (forceRegenerate = false) => {
+    if (!openedPaper || answerKeyBusy) return;
+    setAnswerKeyBusy(true);
+    setAnswerKeyNotice(null);
+    setPromptMismatch(null);
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      try {
+        const savedKey = window.localStorage.getItem(BYOK_STORAGE_KEY)?.trim();
+        if (savedKey) headers["x-gemini-api-key"] = savedKey;
+      } catch {
+        // Ignore restricted storage access errors.
+      }
+      const response = await apiFetch(`/api/assignments/${openedPaper._id}/answer-key`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ forceRegenerate }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (response.status === 409 && body.code === "PROMPT_VERSION_MISMATCH") {
+        setPromptMismatch({ storedVersion: body.storedVersion, currentVersion: body.currentVersion });
+        return;
+      }
+      if (!response.ok && response.status !== 202) {
+        setAnswerKeyNotice(body.error || "Could not start answer key generation.");
+        return;
+      }
+      if (response.status === 200 && body.status === "completed") {
+        await refreshPaperResult(openedPaper);
+        setModalView("answer_key");
+        return;
+      }
+      setLoadedPapers(prev => {
+        const existing = prev[openedPaper._id];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          [openedPaper._id]: {
+            ...existing,
+            answerKeyStatus: "pending",
+            answerKeyTotalQuestions: body.totalQuestions ?? existing.answerKeyTotalQuestions,
+          },
+        };
+      });
+      setPapers(prev => prev.map(p => p._id === openedPaper._id ? { ...p, answerKeyStatus: "pending" } : p));
+      setModalView("answer_key");
+      connect();
+    } catch {
+      setAnswerKeyNotice("Network error while starting answer key generation.");
+    } finally {
+      setAnswerKeyBusy(false);
+    }
+  };
+
+  const handlePrint = (modeOverride?: PrintMode) => {
+    const chosenMode = modeOverride ?? printMode;
+    setPrintMode(chosenMode);
+    if (openedPaper && openedResult) {
+      onPrintPaperChange({ ...openedResult, printMode: chosenMode });
+    }
     const dialog = dialogRef.current;
     if (!dialog) {
       window.print();
@@ -415,6 +555,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
     captureEvent("paper_printed", {
       paper_id: openedPaper?._id,
       total_marks: openedResult?.totalMarks ?? openedPaper?.totalMarks,
+      print_mode: chosenMode,
     });
     if (dialog.open) dialog.close();
     const restore = () => {
@@ -452,10 +593,47 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
   };
 
   const openedResult = openedPaper ? loadedPapers[openedPaper._id] : undefined;
+  const activeAnswerKeyStatus: AnswerKeyStatus = openedResult?.answerKeyStatus ?? openedPaper?.answerKeyStatus ?? "not_requested";
+  const answerKeyInFlight = activeAnswerKeyStatus === "pending" || activeAnswerKeyStatus === "processing";
+  const hasAnswerKeySection = Boolean(openedResult?.answerKey) || activeAnswerKeyStatus !== "not_requested";
 
   useEffect(() => {
-    onPrintPaperChange(modalStatus === "ready" && openedResult ? openedResult : null);
-  }, [modalStatus, openedResult, onPrintPaperChange]);
+    onPrintPaperChange(modalStatus === "ready" && openedResult ? { ...openedResult, printMode } : null);
+  }, [modalStatus, openedResult, printMode, onPrintPaperChange]);
+
+  useEffect(() => {
+    if (!openedPaper || !answerKeyInFlight || modalStatus !== "ready") return;
+    connect();
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+
+    const handleSocketUpdate = (payload: { assignmentId?: string; generationId?: string }) => {
+      if (payload.assignmentId !== openedPaper._id) return;
+      if (openedResult?.generationId && payload.generationId && payload.generationId !== openedResult.generationId) return;
+      void refreshPaperResult(openedPaper, controller.signal).catch(() => {});
+    };
+
+    socket?.on("answer-key:updated", handleSocketUpdate);
+
+    const poll = async () => {
+      try {
+        await refreshPaperResult(openedPaper, controller.signal);
+      } catch {
+        // Polling failure must not disrupt the opened question paper.
+      } finally {
+        if (!cancelled) timer = setTimeout(poll, 4000);
+      }
+    };
+    timer = setTimeout(poll, 4000);
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      clearTimeout(timer);
+      socket?.off("answer-key:updated", handleSocketUpdate);
+    };
+  }, [openedPaper?._id, answerKeyInFlight, modalStatus, socket, connect, openedResult?.generationId]);
 
   useEffect(() => {
     if (!signedIn || autoOpenedRef.current) return;
@@ -515,6 +693,11 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
                     {(active.totalQuestions !== undefined || active.totalMarks !== undefined) && (
                       <p>{active.totalQuestions ?? 0} questions · {active.totalMarks ?? 0} marks</p>
                     )}
+                    {formatAnswerKeyBadge(active) && (
+                      <p className={styles.previewAnswerBadge} data-status={active.answerKeyStatus}>
+                        {formatAnswerKeyBadge(active)}
+                      </p>
+                    )}
                     {(active.status === "completed" || active.status === "failed" || !active.status) && (
                       <button type="button" className={styles.secondary} onClick={() => void openPaper(active)}>
                         Open paper
@@ -541,13 +724,81 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
         <div className={styles.paperShadowWrap}>
           <article className={styles.agedShell}>
             <header className={styles.agedToolbar}>
-              <span className={styles.agedBadge}>GRAPHITE · ARCHIVE PAPER</span>
+              <div className={styles.agedToolbarLeft}>
+                <span className={styles.agedBadge}>GRAPHITE · ARCHIVE PAPER</span>
+                {modalStatus === "ready" && openedResult && hasAnswerKeySection && (
+                  <div className={styles.agedTabs} role="tablist" aria-label="Paper view">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={modalView === "paper"}
+                      className={styles.agedTab}
+                      onClick={() => setModalView("paper")}
+                    >
+                      Paper
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={modalView === "answer_key"}
+                      className={styles.agedTab}
+                      onClick={() => setModalView("answer_key")}
+                    >
+                      Answer Key
+                      {answerKeyInFlight
+                        ? ` (${openedResult.answerKeyCompletedCount ?? 0}/${openedResult.answerKeyTotalQuestions ?? openedResult.sections.reduce((s, sec) => s + (sec.questions?.length ?? 0), 0)})`
+                        : ""}
+                    </button>
+                  </div>
+                )}
+              </div>
               <div className={styles.agedToolbarActions}>
-                {modalStatus === "ready" && openedResult && (
-                  <button type="button" className={styles.agedBtn} onClick={handlePrint} aria-label="Print paper" title="Print paper">
-                    <Printer size={14} strokeWidth={2.2} aria-hidden="true" />
-                    <span>Print</span>
+                {modalStatus === "ready" && openedResult && activeAnswerKeyStatus === "not_requested" && (
+                  <button
+                    type="button"
+                    className={styles.agedBtn}
+                    disabled={answerKeyBusy}
+                    onClick={() => void handleTriggerAnswerKey(false)}
+                  >
+                    {answerKeyBusy ? <Loader2 size={13} className={styles.btnSpinner} aria-hidden="true" /> : null}
+                    <span>{answerKeyBusy ? "Starting…" : "Generate Answer Key"}</span>
                   </button>
+                )}
+                {modalStatus === "ready" && openedResult && (activeAnswerKeyStatus === "partial" || activeAnswerKeyStatus === "failed") && (
+                  <button
+                    type="button"
+                    className={styles.agedBtn}
+                    disabled={answerKeyBusy}
+                    onClick={() => void handleTriggerAnswerKey(false)}
+                  >
+                    {answerKeyBusy ? <Loader2 size={13} className={styles.btnSpinner} aria-hidden="true" /> : null}
+                    <span>Retry failed</span>
+                  </button>
+                )}
+                {modalStatus === "ready" && openedResult && (
+                  openedResult.answerKey && openedResult.answerKey.completedCount > 0 ? (
+                    <div className={styles.agedPrintGroup}>
+                      <select
+                        aria-label="Print mode"
+                        className={styles.agedPrintSelect}
+                        value={printMode}
+                        onChange={(e) => setPrintMode(e.target.value as PrintMode)}
+                      >
+                        <option value="paper">Print: Paper</option>
+                        <option value="answer_key">Print: Answer Key</option>
+                        <option value="both">Print: Both</option>
+                      </select>
+                      <button type="button" className={styles.agedBtn} onClick={() => handlePrint()} aria-label="Print selected document" title="Print">
+                        <Printer size={14} strokeWidth={2.2} aria-hidden="true" />
+                        <span>Print</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" className={styles.agedBtn} onClick={() => handlePrint("paper")} aria-label="Print paper" title="Print paper">
+                      <Printer size={14} strokeWidth={2.2} aria-hidden="true" />
+                      <span>Print</span>
+                    </button>
+                  )
                 )}
                 <button type="button" className={styles.agedClose} onClick={() => void closePaper()} aria-label="Close paper" title="Close (Esc)" autoFocus>
                   <X size={14} strokeWidth={2.5} aria-hidden="true" />
@@ -592,9 +843,39 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
                 </div>
               )}
 
+              {answerKeyNotice && (
+                <div className={styles.agedNotice} role="status">
+                  <p>{answerKeyNotice}</p>
+                </div>
+              )}
+
+              {promptMismatch && (
+                <div className={styles.agedNotice} role="status">
+                  <p>
+                    This answer key was generated with prompt v{promptMismatch.storedVersion} (current: v{promptMismatch.currentVersion}). Regenerate to replace it with the latest format rules.
+                  </p>
+                  <button
+                    type="button"
+                    className={styles.agedBtn}
+                    disabled={answerKeyBusy}
+                    onClick={() => void handleTriggerAnswerKey(true)}
+                  >
+                    Regenerate answer key
+                  </button>
+                </div>
+              )}
+
               {modalStatus === "ready" && openedResult && (
                 openedResult.sections.length > 0 ? (
-                  <AssessmentRenderer data={openedResult.sections} variant="vintage" />
+                  modalView === "answer_key" ? (
+                    <AnswerKeyRenderer
+                      sections={openedResult.sections}
+                      answerKey={openedResult.answerKey}
+                      variant="vintage"
+                    />
+                  ) : (
+                    <AssessmentRenderer data={openedResult.sections} variant="vintage" />
+                  )
                 ) : (
                   <p className={styles.agedStatusNote}>No questions found in this paper.</p>
                 )
