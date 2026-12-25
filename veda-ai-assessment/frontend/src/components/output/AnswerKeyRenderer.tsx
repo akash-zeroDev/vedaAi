@@ -97,22 +97,44 @@ const AnswerKeyRenderer: React.FC<AnswerKeyRendererProps> = ({ sections, answerK
                       )}
                       {isCompleted && (
                         <span className={`rounded-full px-2 py-0.5 text-[10px] md:text-[11px] font-medium print:hidden ${badgeClass}`}>
-                          {TYPE_LABELS[entry.questionType] || entry.questionType}
+                          {entry.canonicalTypeLabel || TYPE_LABELS[entry.questionType] || entry.questionType}
+                        </span>
+                      )}
+                      {isCompleted && entry.ambiguityFlag && (
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] md:text-[11px] font-semibold ${isVintage ? 'bg-[#efe0b2]/90 text-[#5d4214] border border-[#a17b32]/45' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
+                          Ambiguous
+                        </span>
+                      )}
+                      {isCompleted && entry.validationIssue && (
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] md:text-[11px] font-semibold ${isVintage ? 'bg-[#eed0c2]/90 text-[#6b261b] border border-[#9b3d2e]/45' : 'bg-red-50 text-red-800 border border-red-200'}`}>
+                          Check type
                         </span>
                       )}
                     </div>
                     <span className={`text-[12px] md:text-[14px] ${mutedClass} whitespace-nowrap`}>
-                      [{question.marks} {question.marks === 1 ? 'Mark' : 'Marks'}]
+                      [{Math.round(question.marks * 100) / 100} {Math.round(question.marks * 100) / 100 === 1 ? 'Mark' : 'Marks'}]
                     </span>
                   </div>
 
                   {isCompleted ? (
-                    <div
-                      className={`text-[12px] md:text-[15px] leading-[1.6] ${inkClass} pl-5 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:list-disc [&>ul]:pl-5 [&>ul]:my-1.5 [&>ol]:list-decimal [&>ol]:pl-5 [&>ol]:my-1.5 [&>li]:mb-1`}
-                    >
-                      <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
-                        {entry.answer.replace(/\\n/g, '\n').trim()}
-                      </ReactMarkdown>
+                    <div className="flex flex-col gap-2 pl-5">
+                      <div
+                        className={`text-[12px] md:text-[15px] leading-[1.6] ${inkClass} [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:list-disc [&>ul]:pl-5 [&>ul]:my-1.5 [&>ol]:list-decimal [&>ol]:pl-5 [&>ol]:my-1.5 [&>li]:mb-1.5`}
+                      >
+                        <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
+                          {entry.answer.replace(/\\n(?![a-zA-Z])/g, '\n').trim()}
+                        </ReactMarkdown>
+                      </div>
+                      {entry.ambiguityFlag && entry.ambiguityNote && (
+                        <p className={`text-[11px] md:text-[13px] px-2.5 py-1.5 border-l-2 ${isVintage ? 'border-[#a17b32] bg-[#efe0b2]/45 text-[#5d4214]' : 'border-amber-500 bg-amber-50 text-amber-900'}`}>
+                          <strong>Note on ambiguity:</strong> {entry.ambiguityNote}
+                        </p>
+                      )}
+                      {entry.validationIssue && (
+                        <p className={`text-[11px] md:text-[13px] px-2.5 py-1.5 border-l-2 ${isVintage ? 'border-[#96251d] bg-[#eed0c2]/45 text-[#6b261b]' : 'border-red-500 bg-red-50 text-red-900'}`}>
+                          <strong>Validation notice:</strong> {entry.validationIssue}
+                        </p>
+                      )}
                     </div>
                   ) : isFailed ? (
                     <p className={`text-[12px] md:text-[14px] italic pl-5 ${isVintage ? 'text-[#7d1e17]' : 'text-red-700'}`}>

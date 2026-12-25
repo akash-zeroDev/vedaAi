@@ -1,0 +1,266 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { buildStructuredPrompt, parseAIResponse } = require('../src/utils/promptBuilder');
+const {
+  refineAndTagAssessment,
+  hasCorruptedLatexControlChars,
+  assessmentHasCorruptedLatex,
+} = require('../src/utils/questionRefiner');
+const {
+  calculateAssessmentMarks,
+  isIntegerNumericAnswer,
+  roundMarks,
+} = require('../src/utils/marks');
+const { classifyQuestion, classifyAndBatchQuestions } = require('../src/utils/answerKeyBatcher');
+const {
+  ANSWER_KEY_PROMPT_VERSION,
+  buildAnswerKeyPrompt,
+  parseAndValidateAnswerBatch,
+} = require('../src/utils/answerKeyPromptBuilder');
+const { createAssessmentProcessor } = require('../src/workers/assessmentProcessor');
+const { PermanentAssessmentError } = require('../src/utils/assessmentRetry');
+
+test('properly JSON-escaped LaTeX survives parsing and refinement without losing commands or corrupting \\nu', () => {
+  const validModelJson = JSON.stringify({
+    sections: [{
+      sectionTitle: 'Section E',
+      instructions: 'Derivations.',
+      questions: [{
+        questionText: 'Using relaxation time $\\tau$, resistivity $\\rho$, frequency $\\nu$, and $a \\times b = \\frac{1}{2}$, derive Ohm law.\\nShow all steps.',
+        difficulty: 'Hard',
+        marks: 3,
+        options: [],
+      }],
+    }],
+  });
+
+  const parsed = parseAIResponse(validModelJson);
+  const refined = refineAndTagAssessment(parsed);
+  const q = refined.sections[0].questions[0].questionText;
+
+  assert.equal(assessmentHasCorruptedLatex(refined), false);
+  assert.ok(q.includes('$\\tau$'));
+  assert.ok(q.includes('$\\rho$'));
+  assert.ok(q.includes('$\\nu$'));
+  assert.ok(q.includes('\\times'));
+  assert.ok(q.includes('\\frac{1}{2}'));
+  assert.ok(q.includes('Ohm law.\nShow all steps.'));
+});
+
+test('malformed single-backslash JSON LaTeX control chars inside math are detected, while prose tabs are ignored', () => {
+  // Simulates JSON.parse decoding "\tau" -> TAB+"au", "\rho" -> CR+"ho", "\frac" -> FF+"rac"
+  assert.equal(hasCorruptedLatexControlChars('relaxation time $\tau$'), true);
+  assert.equal(hasCorruptedLatexControlChars('resistivity $\rho$'), true);
+  assert.equal(hasCorruptedLatexControlChars('product $a \times b$'), true);
+  assert.equal(hasCorruptedLatexControlChars('fraction $\frac{1}{2}$'), true);
+
+  // Valid prose tab outside math delimiters is NOT falsely flagged
+  assert.equal(hasCorruptedLatexControlChars('Column A\tColumn B with $\\tau$'), false);
+
+  const badAnswerJson = JSON.stringify({
+    answers: [{ questionId: 'S1-Q1', format: 'steps', answer: 'Relaxation time is $\tau$ and resistivity is $\rho$.' }],
+  });
+  const q = {
+    questionId: 'S1-Q1',
+    globalNumber: 1,
+    sectionIndex: 0,
+    questionIndex: 0,
+    questionType: 'derivation',
+    classificationSource: 'metadata',
+    canonicalTypeLabel: 'Derivation',
+    marks: 3,
+    questionText: 'Derive conductivity.',
+  };
+  assert.throws(() => parseAndValidateAnswerBatch(badAnswerJson, [q]), /Corrupted LaTeX control characters/);
+});
+
+test('fractional marks calculation detects the 14 vs 28 mismatch without float drift', () => {
+  const samplePaper = {
+    sections: [
+      { sectionTitle: 'Section A', instructions: '', questions: [{ questionText: 'Q1', difficulty: 'Easy', marks: 1 }, { questionText: 'Q2', difficulty: 'Easy', marks: 1 }, { questionText: 'Q3', difficulty: 'Easy', marks: 1 }] },
+      { sectionTitle: 'Section B', instructions: '', questions: [{ questionText: 'Q4', difficulty: 'Easy', marks: 1 }, { questionText: 'Q5', difficulty: 'Easy', marks: 1 }, { questionText: 'Q6', difficulty: 'Easy', marks: 1 }] },
+      { sectionTitle: 'Section C', instructions: '', questions: [{ questionText: 'Q7', difficulty: 'Easy', marks: 1 }, { questionText: 'Q8', difficulty: 'Easy', marks: 1 }] },
+      { sectionTitle: 'Section D', instructions: '', questions: [{ questionText: 'Q9', difficulty: 'Hard', marks: 1.5 }, { questionText: 'Q10', difficulty: 'Hard', marks: 1.5 }] },
+      { sectionTitle: 'Section E', instructions: '', questions: [{ questionText: 'Q11', difficulty: 'Hard', marks: 1.5 }, { questionText: 'Q12', difficulty: 'Hard', marks: 1.5 }] },
+    ],
+  };
+
+  const audit = calculateAssessmentMarks(samplePaper, 28);
+  assert.deepEqual(audit.sectionTotals, [3, 3, 2, 3, 3]);
+  assert.equal(audit.actualTotalMarks, 14);
+  assert.equal(audit.requestedTotalMarks, 28);
+  assert.equal(audit.isMismatch, true);
+  assert.equal(audit.difference, -14);
+
+  const exactAudit = calculateAssessmentMarks(samplePaper, 14);
+  assert.equal(exactAudit.isMismatch, false);
+  assert.equal(roundMarks(0.1 + 0.2), 0.3);
+});
+
+test('buildStructuredPrompt disambiguates per-question marks vs section total and instructs JSON-safe LaTeX escaping', () => {
+  const prompt = buildStructuredPrompt({
+    questionTypes: [
+      { type: 'Single Correct', count: 3, marks: 2 },
+      { type: 'Derivation', count: 2, marks: 3 },
+      { type: 'Numerical Answer Type', count: 2, marks: 2 },
+    ],
+    totalQuestions: 7,
+    totalMarks: 16,
+  });
+
+  assert.match(prompt, /3x Single Correct \(2 marks each, 6 marks total\)/);
+  assert.match(prompt, /2x Derivation \(3 marks each, 6 marks total\)/);
+  assert.match(prompt, /2x Numerical Answer Type \(2 marks each, 4 marks total\)/);
+  assert.match(prompt, /DOUBLE backslash/);
+  assert.match(prompt, /Numerical Answer Type/);
+  assert.match(prompt, /what is held constant/);
+});
+
+test('Stage 1 processor rejects a newly generated paper with mismatched total marks (14 vs 28)', async () => {
+  const saved = [];
+  const deps = {
+    store: {
+      loadAssignment: async () => ({ _id: 'a1', userId: 'u1', status: 'pending', generationId: 'g1' }),
+      loadResult: async () => null,
+      saveResult: async (_id, _g, content) => { saved.push(content); return { _id: 'r1', content }; },
+      transition: async (_id, _g, status) => ({ _id: 'a1', userId: 'u1', status, generationId: 'g1' }),
+    },
+    generate: async () => ({
+      text: JSON.stringify({
+        sections: [{
+          sectionTitle: 'Section A',
+          instructions: 'All compulsory.',
+          questions: [
+            { questionText: 'Q1', difficulty: 'Easy', marks: 1.5, options: [] },
+            { questionText: 'Q2', difficulty: 'Easy', marks: 1.5, options: [] },
+          ],
+        }],
+      }),
+      tokenUsage: 50,
+    }),
+    invalidate: async () => {},
+    emit: () => {},
+    log: () => {},
+  };
+
+  const processor = createAssessmentProcessor(deps);
+  await assert.rejects(
+    processor({
+      id: 'j1',
+      attemptsMade: 0,
+      opts: { attempts: 3 },
+      data: {
+        assignmentId: 'a1',
+        generationId: 'g1',
+        payload: {
+          questionTypes: [{ type: 'Short Answer', count: 2, marks: 3 }],
+          totalQuestions: 2,
+          totalMarks: 6,
+        },
+      },
+    }),
+    err => err instanceof PermanentAssessmentError && err.failure.category === 'marks_mismatch',
+  );
+  assert.equal(saved.length, 0);
+});
+
+test('Integer Type vs Numerical Answer Type labels and final-value-only integer validation', () => {
+  const integerCls = classifyQuestion({ sectionTypeMetadata: 'Integer Type', questionText: 'Find current for 1.5 V across 0.5 ohm.' });
+  assert.equal(integerCls.questionType, 'numerical');
+  assert.equal(integerCls.integerOnly, true);
+  assert.equal(integerCls.canonicalTypeLabel, 'Integer Type');
+
+  const numericalCls = classifyQuestion({ sectionTypeMetadata: 'Numerical Answer Type', questionText: 'Find current.' });
+  assert.equal(numericalCls.questionType, 'numerical');
+  assert.equal(numericalCls.integerOnly, false);
+  assert.equal(numericalCls.canonicalTypeLabel, 'Numerical Answer Type');
+
+  // Helper checks final value only
+  assert.equal(isIntegerNumericAnswer('3'), true);
+  assert.equal(isIntegerNumericAnswer('1.25'), false);
+  assert.equal(isIntegerNumericAnswer('3/2'), false);
+  assert.equal(isIntegerNumericAnswer('4/2'), true);
+
+  const intQuestion = {
+    questionId: 'S1-Q1',
+    globalNumber: 1,
+    sectionIndex: 0,
+    questionIndex: 0,
+    questionType: 'numerical',
+    classificationSource: 'metadata',
+    integerOnly: true,
+    canonicalTypeLabel: 'Integer Type',
+    marks: 1,
+    questionText: 'For $V = 2.5$ V and $R = 2$ ohm, find $I$.',
+  };
+
+  // Exact fractional answer is NOT rounded — flagged with validationIssue
+  const fractionalResp = JSON.stringify({
+    answers: [{ questionId: 'S1-Q1', format: 'steps', finalNumericValue: '1.25', answer: '$I = V/R = 2.5/2 = 1.25$ A' }],
+  });
+  const flagged = parseAndValidateAnswerBatch(fractionalResp, [intQuestion]);
+  assert.equal(flagged['S1-Q1'].finalNumericValue, '1.25');
+  assert.match(flagged['S1-Q1'].validationIssue, /not an integer/i);
+
+  // Decimals in question stem with integer final answer produce NO validationIssue
+  const intResp = JSON.stringify({
+    answers: [{ questionId: 'S1-Q1', format: 'steps', finalNumericValue: '3', answer: '$I = 3$ A' }],
+  });
+  const clean = parseAndValidateAnswerBatch(intResp, [intQuestion]);
+  assert.equal(clean['S1-Q1'].validationIssue, undefined);
+
+  // Ordinary Numerical Answer Type accepts 1.25 without issue
+  const ordinaryQ = { ...intQuestion, integerOnly: false, canonicalTypeLabel: 'Numerical Answer Type' };
+  const ordinary = parseAndValidateAnswerBatch(fractionalResp, [ordinaryQ]);
+  assert.equal(ordinary['S1-Q1'].validationIssue, undefined);
+  assert.equal(ordinary['S1-Q1'].canonicalTypeLabel, 'Numerical Answer Type');
+});
+
+test('answer-key prompt v1.1.0 enforces scientific consistency, ambiguity flagging, and distinct derivation steps', () => {
+  assert.equal(ANSWER_KEY_PROMPT_VERSION, '1.1.0');
+  const paper = refineAndTagAssessment({
+    sections: [
+      { sectionTitle: 'Section A', instructions: '', questions: [{ questionText: 'Which affect drift speed?', difficulty: 'Medium', marks: 1, options: ['E', 'tau', 'A', 'color'] }] },
+      { sectionTitle: 'Section B', instructions: '', questions: [{ questionText: 'Derive microscopic Ohm law.', difficulty: 'Hard', marks: 3, options: [] }] },
+    ],
+  });
+  const batches = classifyAndBatchQuestions(paper, [
+    { type: 'Multiple Correct', count: 1, marks: 1 },
+    { type: 'Derivation', count: 1, marks: 3 },
+  ]);
+  const mcqBatch = batches.find(b => b.bucket === 'compact');
+  const drvBatch = batches.find(b => b.bucket === 'derivation');
+
+  const prompt = buildAnswerKeyPrompt([...mcqBatch.questions, ...drvBatch.questions]);
+  assert.match(prompt, /ambiguityFlag/);
+  assert.match(prompt, /ambiguityNote/);
+  assert.match(prompt, /constant potential difference/);
+  assert.match(prompt, /Markdown numbered list/);
+  assert.match(prompt, /DOUBLE backslash/);
+
+  const parsed = parseAndValidateAnswerBatch(
+    JSON.stringify({
+      answers: [
+        {
+          questionId: 'S1-Q1',
+          format: 'direct',
+          correctOptionNumbers: [1, 2, 3],
+          ambiguityFlag: true,
+          ambiguityNote: 'Question does not specify whether current I or potential difference V is held constant.',
+          answer: 'At fixed $I$, $v_d = I/(neA)$ depends on $A$; in terms of field, $v_d = eE\\tau/m$.',
+        },
+        {
+          questionId: 'S2-Q1',
+          format: 'steps',
+          answer: '1. $\\vec{v}_d = -\\frac{e\\tau}{m}\\vec{E}$.\n2. $\\vec{J} = -ne\\vec{v}_d = \\frac{ne^2\\tau}{m}\\vec{E}$.\n3. With $\\sigma = \\frac{ne^2\\tau}{m}$, $\\vec{J} = \\sigma\\vec{E}$.',
+        },
+      ],
+    }),
+    [...mcqBatch.questions, ...drvBatch.questions],
+  );
+
+  assert.equal(parsed['S1-Q1'].ambiguityFlag, true);
+  assert.match(parsed['S1-Q1'].ambiguityNote, /constant/);
+  assert.deepEqual(parsed['S1-Q1'].correctOptionNumbers, [1, 2, 3]);
+  assert.equal(parsed['S2-Q1'].answer.split('\n').length, 3);
+});

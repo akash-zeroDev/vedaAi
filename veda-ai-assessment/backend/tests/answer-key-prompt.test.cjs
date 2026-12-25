@@ -34,14 +34,14 @@ const multiMcq = {
 
 test('prompt includes required Graphite rules, marks depth guidelines, and units rule', () => {
   const prompt = buildAnswerKeyPrompt([singleMcq, multiMcq]);
-  assert.match(prompt, /Never unnecessarily expand a short answer/);
-  assert.match(prompt, /Never shorten a long theoretical answer just to save tokens/);
-  assert.match(prompt, /Match answer depth to the marks allocated/);
-  assert.match(prompt, /Never fabricate numerical values or intermediate steps/);
+  assert.match(prompt, /Never unnecessarily expand a short answer/i);
+  assert.match(prompt, /shorten a long theoretical answer just to save tokens/i);
+  assert.match(prompt, /Match answer depth to allocated marks/i);
+  assert.match(prompt, /Never fabricate numerical values or intermediate steps/i);
   assert.match(prompt, /correctOptionNumbers/);
   assert.match(prompt, /single_correct/);
   assert.match(prompt, /multiple_correct/);
-  assert.match(prompt, /NEVER use \\text\{\} for units/);
+  assert.match(prompt, /NEVER use \\\\text\{\} for units/);
   assert.match(prompt, /2 marks: Direct, concise answer/);
   assert.match(prompt, /5 marks: Complete answer/);
   assert.ok(ANSWER_KEY_PROMPT_VERSION);

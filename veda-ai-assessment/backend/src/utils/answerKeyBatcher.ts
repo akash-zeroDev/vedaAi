@@ -11,6 +11,8 @@ export interface ClassifiedQuestion {
   questionType: AnswerQuestionType;
   classificationSource: ClassificationSource;
   isMultiCorrect?: boolean;
+  integerOnly?: boolean;
+  canonicalTypeLabel: string;
   marks: number;
   questionText: string;
   options?: string[];
@@ -33,6 +35,8 @@ interface ClassificationResult {
   questionType: AnswerQuestionType;
   classificationSource: ClassificationSource;
   isMultiCorrect?: boolean;
+  integerOnly?: boolean;
+  canonicalTypeLabel: string;
 }
 
 const BASE_OUTPUT_TOKENS: Record<AnswerQuestionType, number> = {
@@ -86,25 +90,28 @@ function matchExplicitType(rawType?: string): Omit<ClassificationResult, 'classi
   if (!normalized) return null;
 
   if (/multiple\s*correct|multi[\s-]*select/i.test(normalized)) {
-    return { questionType: 'mcq', isMultiCorrect: true };
+    return { questionType: 'mcq', isMultiCorrect: true, canonicalTypeLabel: 'Multiple Correct MCQ' };
   }
   if (/single\s*correct|mcq|multiple\s*choice|objective/i.test(normalized)) {
-    return { questionType: 'mcq', isMultiCorrect: false };
+    return { questionType: 'mcq', isMultiCorrect: false, canonicalTypeLabel: 'Single Correct MCQ' };
   }
   if (/very\s*short|one[\s-]word|fill\s*in/i.test(normalized)) {
-    return { questionType: 'very_short' };
+    return { questionType: 'very_short', canonicalTypeLabel: 'Very Short Answer' };
   }
   if (/derivation|proof/i.test(normalized)) {
-    return { questionType: 'derivation' };
+    return { questionType: 'derivation', canonicalTypeLabel: 'Derivation' };
   }
-  if (/integer|numerical|numeric|problem/i.test(normalized)) {
-    return { questionType: 'numerical' };
+  if (/\binteger\b/i.test(normalized)) {
+    return { questionType: 'numerical', integerOnly: true, canonicalTypeLabel: 'Integer Type' };
+  }
+  if (/numerical|numeric|problem/i.test(normalized)) {
+    return { questionType: 'numerical', integerOnly: false, canonicalTypeLabel: 'Numerical Answer Type' };
   }
   if (/long|essay|descriptive/i.test(normalized)) {
-    return { questionType: 'long' };
+    return { questionType: 'long', canonicalTypeLabel: 'Long Theoretical' };
   }
   if (/short/i.test(normalized)) {
-    return { questionType: 'short' };
+    return { questionType: 'short', canonicalTypeLabel: 'Short Answer' };
   }
   return null;
 }
@@ -133,28 +140,33 @@ export function classifyQuestion(params: {
   if (Array.isArray(params.options) && params.options.length > 0) {
     const context = `${params.sectionTitle ?? ''} ${params.sectionInstructions ?? ''}`;
     const isMultiCorrect = /multiple\s*correct|more\s*than\s*one|multi[\s-]*select/i.test(context);
-    return { questionType: 'mcq', isMultiCorrect, classificationSource: 'options' };
+    return {
+      questionType: 'mcq',
+      isMultiCorrect,
+      canonicalTypeLabel: isMultiCorrect ? 'Multiple Correct MCQ' : 'Single Correct MCQ',
+      classificationSource: 'options',
+    };
   }
 
   // 3. Explicit textual intent cues ONLY (never marks)
   const text = params.questionText || '';
   if (/\b(derive|prove|show that|obtain an expression|deduce|establish)\b/i.test(text)) {
-    return { questionType: 'derivation', classificationSource: 'heuristic' };
+    return { questionType: 'derivation', canonicalTypeLabel: 'Derivation', classificationSource: 'heuristic' };
   }
   const hasCalculationVerb = /\b(calculate|compute|find the value|evaluate|determine the magnitude|how much|how many)\b/i.test(text);
   const hasNumericCue = /\d/.test(text) || /\$[^$]+\$/.test(text);
   if (hasCalculationVerb && hasNumericCue) {
-    return { questionType: 'numerical', classificationSource: 'heuristic' };
+    return { questionType: 'numerical', integerOnly: false, canonicalTypeLabel: 'Numerical Answer Type', classificationSource: 'heuristic' };
   }
   if (/\b(in one word|one[\s-]word|fill in the blank|name the|state the unit)\b/i.test(text)) {
-    return { questionType: 'very_short', classificationSource: 'heuristic' };
+    return { questionType: 'very_short', canonicalTypeLabel: 'Very Short Answer', classificationSource: 'heuristic' };
   }
   if (/\b(discuss in detail|explain in detail|elaborate|comprehensive|essay)\b/i.test(text)) {
-    return { questionType: 'long', classificationSource: 'heuristic' };
+    return { questionType: 'long', canonicalTypeLabel: 'Long Theoretical', classificationSource: 'heuristic' };
   }
 
   // 4. Safe fallback without consulting marks
-  return { questionType: 'short', classificationSource: 'default' };
+  return { questionType: 'short', canonicalTypeLabel: 'Short Answer', classificationSource: 'default' };
 }
 
 export function bucketForQuestionType(questionType: AnswerQuestionType): AnswerBucketName {
@@ -278,6 +290,8 @@ export function classifyQuestions(
         questionType: cls.questionType,
         classificationSource: cls.classificationSource,
         ...(cls.isMultiCorrect !== undefined ? { isMultiCorrect: cls.isMultiCorrect } : {}),
+        ...(cls.integerOnly !== undefined ? { integerOnly: cls.integerOnly } : {}),
+        canonicalTypeLabel: cls.canonicalTypeLabel,
         marks,
         questionText,
         ...(options ? { options } : {}),

@@ -9,6 +9,7 @@ import { userFacingFailureMessage } from '../utils/assessmentRetry';
 import { classifyAndBatchQuestions, filterPendingBatches } from '../utils/answerKeyBatcher';
 import { ANSWER_KEY_PROMPT_VERSION } from '../utils/answerKeyPromptBuilder';
 import { needsQuestionIds, refineAndTagAssessment } from '../utils/questionRefiner';
+import { calculateAssessmentMarks } from '../utils/marks';
 import type { AssessmentResult } from '../utils/promptBuilder';
 
 export const byokKey = (assignmentId: string, generationId?: string) =>
@@ -185,7 +186,9 @@ export class AssignmentService {
     const result = await assessmentStore.loadResult(id, assignment.generationId);
     if (!result) throw new Error('NOT_FOUND: Result not found for this assignment');
 
-    const responseData = { ...result, assignment };
+    // Read-only marks consistency audit: never silently rewrites archived marks.
+    const marksAudit = calculateAssessmentMarks(result.content, assignment.totalMarks);
+    const responseData = { ...result, assignment, marksAudit };
 
     if (assignment.status === 'completed') {
       await redisClient.set(cacheKey, JSON.stringify(responseData), 'EX', 3600);

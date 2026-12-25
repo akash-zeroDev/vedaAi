@@ -140,5 +140,11 @@ export function userFacingFailureMessage(category?: string): string {
   if (category === 'credentials_or_permissions') {
     return 'Gemini API key was rejected or lacks permission. Please enter a valid Gemini API key and try again.';
   }
+  if (category === 'marks_mismatch') {
+    return 'Generated question marks did not match the requested total marks. Please try regenerating.';
+  }
+  if (category === 'corrupted_latex') {
+    return 'Generated math notation contained malformed LaTeX escapes. Please try regenerating.';
+  }
   return 'Generation failed for this assignment. Please try regenerating.';
 }

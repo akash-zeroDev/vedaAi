@@ -10,7 +10,7 @@ import { captureEvent } from "@/lib/analytics";
 import { Wordmark } from "@/components/foolscap/WritingDesk";
 import styles from "@/components/foolscap/foolscap.module.css";
 
-const PREDEFINED_OPTIONS = ["Single Correct", "Multiple Correct", "Integer Type"];
+const PREDEFINED_OPTIONS = ["Single Correct", "Multiple Correct", "Numerical Answer Type", "Integer Type"];
 const BYOK_STORAGE_KEY = "graphite_fallback_gemini_key";
 
 export function CreatePaperDesk() {
@@ -81,7 +81,7 @@ export function CreatePaperDesk() {
 
   useEffect(() => {
     const totalQ = questionTypes.reduce((acc, curr) => acc + curr.count, 0);
-    const totalM = questionTypes.reduce((acc, curr) => acc + curr.count * curr.marks, 0);
+    const totalM = Math.round(questionTypes.reduce((acc, curr) => acc + curr.count * curr.marks, 0) * 100) / 100;
     if (totalQuestions !== totalQ) setFormField("totalQuestions", totalQ);
     if (totalMarks !== totalM) setFormField("totalMarks", totalM);
   }, [questionTypes, totalQuestions, totalMarks, setFormField]);

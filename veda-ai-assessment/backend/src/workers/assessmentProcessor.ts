@@ -1,6 +1,7 @@
 import type { Job } from 'bullmq';
 import { buildStructuredPrompt, parseAIResponse, type AssessmentPayload, type AssessmentResult } from '../utils/promptBuilder';
-import { refineAndTagAssessment } from '../utils/questionRefiner';
+import { assessmentHasCorruptedLatex, refineAndTagAssessment } from '../utils/questionRefiner';
+import { calculateAssessmentMarks } from '../utils/marks';
 import { AssessmentAttemptError, PermanentAssessmentError, classifyFailure, maximumAttempts, retryDelay, userFacingFailureMessage } from '../utils/assessmentRetry';
 
 export type AssignmentStatus = 'pending' | 'processing' | 'completed' | 'failed';
@@ -115,6 +116,22 @@ export function createAssessmentProcessor(deps: ProcessorDependencies) {
       const parsedContent = parseAIResponse(text);
       if (!validAssessment(parsedContent)) throw new PermanentAssessmentError({ category: 'invalid_response', retryable: false });
       const refinedContent = refineAndTagAssessment(parsedContent);
+      if (assessmentHasCorruptedLatex(refinedContent)) {
+        log(deps, job, { event: 'latex_validation_failed', category: 'corrupted_latex', terminal: true });
+        throw new PermanentAssessmentError({ category: 'corrupted_latex', retryable: false });
+      }
+      const marksAudit = calculateAssessmentMarks(refinedContent, job.data.payload.totalMarks);
+      if (marksAudit.isMismatch) {
+        log(deps, job, {
+          event: 'marks_validation_failed',
+          category: 'marks_mismatch',
+          actualTotalMarks: marksAudit.actualTotalMarks,
+          requestedTotalMarks: marksAudit.requestedTotalMarks,
+          difference: marksAudit.difference,
+          terminal: true,
+        });
+        throw new PermanentAssessmentError({ category: 'marks_mismatch', retryable: false });
+      }
 
       // Regeneration may have superseded this job while Gemini was running.
       const current = await deps.store.loadAssignment(job.data.assignmentId);

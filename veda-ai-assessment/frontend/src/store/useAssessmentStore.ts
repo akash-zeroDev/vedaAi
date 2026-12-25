@@ -24,13 +24,27 @@ export interface AnswerKeyItem {
   questionType: AnswerQuestionType;
   classificationSource?: 'metadata' | 'options' | 'heuristic' | 'default';
   isMultiCorrect?: boolean;
+  integerOnly?: boolean;
+  canonicalTypeLabel?: string;
   marks: number;
   format: 'direct' | 'points' | 'paragraph' | 'steps';
   correctOptionNumbers?: number[];
+  finalNumericValue?: string;
+  ambiguityFlag?: boolean;
+  ambiguityNote?: string;
+  validationIssue?: string;
   answer: string;
   status: 'completed' | 'failed';
   promptVersion: string;
   generatedAt: string;
+}
+
+export interface MarksAudit {
+  actualTotalMarks: number;
+  requestedTotalMarks: number;
+  sectionTotals: number[];
+  isMismatch: boolean;
+  difference: number;
 }
 
 export interface AnswerKeyData {

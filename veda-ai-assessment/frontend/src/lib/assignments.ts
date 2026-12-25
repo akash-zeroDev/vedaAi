@@ -74,6 +74,20 @@ export async function getUserAssignmentResult(userId: string, id: string) {
     return { status: 404 as const, body: { error: 'Result not found for this assignment' } };
   }
 
+  const sections: Array<{ questions?: Array<{ marks?: number }> }> = Array.isArray(result.content?.sections)
+    ? result.content.sections
+    : [];
+  const sectionTotals = sections.map(section =>
+    Math.round(
+      (section.questions ?? []).reduce((sum, q) => sum + (typeof q?.marks === 'number' && Number.isFinite(q.marks) ? q.marks : 0), 0) * 100,
+    ) / 100,
+  );
+  const actualTotalMarks = Math.round(sectionTotals.reduce((sum, t) => sum + t, 0) * 100) / 100;
+  const requestedTotalMarks = typeof assignment.totalMarks === 'number' && Number.isFinite(assignment.totalMarks)
+    ? Math.round(assignment.totalMarks * 100) / 100
+    : actualTotalMarks;
+  const difference = Math.round((actualTotalMarks - requestedTotalMarks) * 100) / 100;
+
   return {
     status: 200 as const,
     body: {
@@ -83,6 +97,13 @@ export async function getUserAssignmentResult(userId: string, id: string) {
       assignment: {
         ...assignment,
         _id: String(assignment._id),
+      },
+      marksAudit: {
+        actualTotalMarks,
+        requestedTotalMarks,
+        sectionTotals,
+        isMismatch: Math.abs(difference) > 1e-6,
+        difference,
       },
     },
   };

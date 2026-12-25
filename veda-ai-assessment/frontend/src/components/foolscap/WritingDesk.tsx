@@ -11,7 +11,7 @@ import type { PaperSummary } from "@/lib/assignments";
 import AssessmentRenderer, { type Section } from "@/components/output/AssessmentRenderer";
 import AnswerKeyRenderer from "@/components/output/AnswerKeyRenderer";
 import StudentHeader from "@/components/output/StudentHeader";
-import type { AnswerKeyData, AnswerKeyStatus } from "@/store/useAssessmentStore";
+import type { AnswerKeyData, AnswerKeyStatus, MarksAudit } from "@/store/useAssessmentStore";
 import { useSocketStore } from "@/store/useSocketStore";
 import styles from "./foolscap.module.css";
 
@@ -36,6 +36,7 @@ type LoadedPaper = {
   answerKeyStatus: AnswerKeyStatus;
   answerKeyCompletedCount?: number;
   answerKeyTotalQuestions?: number;
+  marksAudit?: MarksAudit;
   printMode?: PrintMode;
 };
 
@@ -233,7 +234,7 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
           {(printPaper.printMode !== "answer_key") && (
             <>
               <StudentHeader
-                totalMarks={printPaper.totalMarks}
+                totalMarks={printPaper.marksAudit?.actualTotalMarks ?? printPaper.totalMarks}
                 schoolName={user?.schoolName || undefined}
                 className={user?.className || undefined}
                 assignmentTitle={printPaper.title}
@@ -247,9 +248,9 @@ export function WritingDesk({ user, initialPapers }: { user: Profile | null; ini
             <div className={printPaper.printMode === "both" ? styles.printPageBreak : undefined}>
               <div className="mb-4 text-center">
                 <h1 className="text-xl font-bold text-[#202020]">{printPaper.title}</h1>
-                {printPaper.totalMarks !== undefined && (
-                  <p className="text-sm text-[#525252]">Maximum Marks: {printPaper.totalMarks}</p>
-                )}
+                <p className="text-sm text-[#525252]">
+                  Maximum Marks: {printPaper.marksAudit?.actualTotalMarks ?? printPaper.totalMarks ?? "—"}
+                </p>
               </div>
               <AnswerKeyRenderer sections={printPaper.sections} answerKey={printPaper.answerKey} />
             </div>
@@ -278,6 +279,26 @@ async function fetchPapers(signal: AbortSignal): Promise<Paper[]> {
   return data;
 }
 
+function computeClientMarksAudit(sections: Section[], requestedTotal?: number): MarksAudit {
+  const sectionTotals = sections.map(section =>
+    Math.round(
+      (section.questions ?? []).reduce((sum, q) => sum + (typeof q?.marks === "number" && Number.isFinite(q.marks) ? q.marks : 0), 0) * 100,
+    ) / 100,
+  );
+  const actualTotalMarks = Math.round(sectionTotals.reduce((sum, t) => sum + t, 0) * 100) / 100;
+  const requestedTotalMarks = typeof requestedTotal === "number" && Number.isFinite(requestedTotal)
+    ? Math.round(requestedTotal * 100) / 100
+    : actualTotalMarks;
+  const difference = Math.round((actualTotalMarks - requestedTotalMarks) * 100) / 100;
+  return {
+    actualTotalMarks,
+    requestedTotalMarks,
+    sectionTotals,
+    isMismatch: typeof requestedTotal === "number" && Number.isFinite(requestedTotal) ? Math.abs(difference) > 1e-6 : false,
+    difference,
+  };
+}
+
 async function fetchPaperResult(paper: Paper, signal: AbortSignal): Promise<LoadedPaper> {
   let response: Response | null = null;
   try {
@@ -299,16 +320,19 @@ async function fetchPaperResult(paper: Paper, signal: AbortSignal): Promise<Load
   const sections: Section[] = Array.isArray(rawContent) ? rawContent : rawContent?.sections ?? [];
   const answerKey: AnswerKeyData | null = data.answerKey ?? null;
   const answerKeyStatus: AnswerKeyStatus = answerKey?.status ?? data.assignment?.answerKeyStatus ?? "not_requested";
+  const requestedMarks = data.assignment?.totalMarks ?? paper.totalMarks;
+  const marksAudit: MarksAudit = data.marksAudit ?? computeClientMarksAudit(sections, requestedMarks);
   return {
     sections,
     title: data.assignment?.title || paper.title,
-    totalMarks: data.assignment?.totalMarks ?? paper.totalMarks,
+    totalMarks: requestedMarks,
     createdAt: data.assignment?.createdAt ?? paper.createdAt,
     generationId: data.assignment?.generationId,
     answerKey,
     answerKeyStatus,
     answerKeyCompletedCount: answerKey?.completedCount ?? data.assignment?.answerKeyCompletedCount,
     answerKeyTotalQuestions: answerKey?.totalQuestions ?? data.assignment?.answerKeyTotalQuestions,
+    marksAudit,
   };
 }
 
@@ -994,10 +1018,18 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
                       : "Dated Copy"}
                   </span>
                   <span>
-                    Maximum Marks: {openedResult?.totalMarks ?? openedPaper?.totalMarks ?? "—"}
+                    Maximum Marks: {openedResult?.marksAudit?.actualTotalMarks ?? openedResult?.totalMarks ?? openedPaper?.totalMarks ?? "—"}
                   </span>
                 </div>
               </div>
+
+              {modalStatus === "ready" && openedResult?.marksAudit?.isMismatch && (
+                <div className={styles.agedNotice} role="status">
+                  <p>
+                    Marks mismatch detected: saved questions total <strong>{openedResult.marksAudit.actualTotalMarks}</strong> marks, while the requested total was <strong>{openedResult.marksAudit.requestedTotalMarks}</strong> marks. Saved archived marks have not been modified.
+                  </p>
+                </div>
+              )}
 
               {modalStatus === "loading" && (
                 <p className={styles.agedStatusNote} role="status">

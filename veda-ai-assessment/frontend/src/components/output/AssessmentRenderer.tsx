@@ -69,7 +69,7 @@ const AssessmentRenderer: React.FC<AssessmentRendererProps> = ({ data, variant =
             </h2>
             {section.instructions && (
               <p className={`text-[12px] md:text-[16px] italic ${mutedInkClass} leading-[18px] md:leading-[25.6px] whitespace-pre-wrap`}>
-                {section.instructions.replace(/\\n/g, '\n')}
+                {section.instructions.replace(/\\n(?![a-zA-Z])/g, '\n')}
               </p>
             )}
           </div>
@@ -77,6 +77,7 @@ const AssessmentRenderer: React.FC<AssessmentRendererProps> = ({ data, variant =
           <div className="flex flex-col gap-[16px] md:gap-[24px] w-full">
             {section.questions?.map((question, qIndex) => {
               const currentQuestionNumber = globalQuestionIndex++;
+              const formattedMarks = Math.round(question.marks * 100) / 100;
               return (
                 <div key={qIndex} className="flex flex-col md:flex-row justify-between items-start gap-[8px] md:gap-[16px] w-full break-inside-avoid">
                   <div className="flex flex-row gap-[8px] md:gap-[10px]">
@@ -84,7 +85,7 @@ const AssessmentRenderer: React.FC<AssessmentRendererProps> = ({ data, variant =
                     <div className="flex flex-col gap-[6px] md:gap-[8px] w-full">
                       <div className={`text-[12px] md:text-[16px] font-normal tracking-[-0.3px] md:tracking-[-0.64px] leading-[20px] md:leading-[25.6px] ${inkClass} whitespace-pre-wrap [&>p]:m-0`}>
                         <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
-                          {(question.questionText || question.text || '').replace(/\\n/g, '\n').replace(/\*?\*?(Sub-questions?|Sub-parts?|Sub questions?):?\*?\*?/gi, '').replace(/\n{3,}/g, '\n\n').trim()}
+                          {(question.questionText || question.text || '').replace(/\\n(?![a-zA-Z])/g, '\n').replace(/\*?\*?(Sub-questions?|Sub-parts?|Sub questions?):?\*?\*?/gi, '').replace(/\n{3,}/g, '\n\n').trim()}
                         </ReactMarkdown>
                       </div>
                       {question.options && question.options.length > 0 && (
@@ -98,7 +99,7 @@ const AssessmentRenderer: React.FC<AssessmentRendererProps> = ({ data, variant =
                                 </span>
                                 <div className={`text-[12px] md:text-[16px] font-normal tracking-[-0.3px] md:tracking-[-0.64px] leading-[20px] md:leading-[25.6px] ${inkClass} whitespace-pre-wrap [&>p]:m-0`}>
                                   <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
-                                    {cleanOpt.replace(/\\n/g, '\n')}
+                                    {cleanOpt.replace(/\\n(?![a-zA-Z])/g, '\n')}
                                   </ReactMarkdown>
                                 </div>
                               </div>
@@ -112,7 +113,7 @@ const AssessmentRenderer: React.FC<AssessmentRendererProps> = ({ data, variant =
                     <span className={`rounded-full text-[10px] md:text-xs font-medium px-2 py-0.5 print:hidden ${getBadgeColor(question.difficulty)}`}>
                       {question.difficulty}
                     </span>
-                    <span className={`text-[12px] md:text-[16px] font-normal tracking-[-0.3px] md:tracking-[-0.64px] leading-[20px] md:leading-[25.6px] ${mutedInkClass} whitespace-nowrap`}>[{question.marks} Marks]</span>
+                    <span className={`text-[12px] md:text-[16px] font-normal tracking-[-0.3px] md:tracking-[-0.64px] leading-[20px] md:leading-[25.6px] ${mutedInkClass} whitespace-nowrap`}>[{formattedMarks} {formattedMarks === 1 ? 'Mark' : 'Marks'}]</span>
                   </div>
                 </div>
               );

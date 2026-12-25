@@ -1,8 +1,10 @@
 import { SchemaType } from '@google/generative-ai';
 import type { AnswerKeyItem } from '../models/Result';
 import type { ClassifiedQuestion } from './answerKeyBatcher';
+import { isIntegerNumericAnswer } from './marks';
+import { hasCorruptedLatexControlChars } from './questionRefiner';
 
-export const ANSWER_KEY_PROMPT_VERSION = '1.0.0';
+export const ANSWER_KEY_PROMPT_VERSION = '1.1.0';
 
 export const answerKeyBatchSchema = {
   type: SchemaType.OBJECT,
@@ -18,6 +20,9 @@ export const answerKeyBatchSchema = {
             type: SchemaType.ARRAY,
             items: { type: SchemaType.INTEGER },
           },
+          finalNumericValue: { type: SchemaType.STRING },
+          ambiguityFlag: { type: SchemaType.BOOLEAN },
+          ambiguityNote: { type: SchemaType.STRING },
           answer: { type: SchemaType.STRING },
         },
         required: ['questionId', 'format', 'answer'],
@@ -34,7 +39,9 @@ export function buildAnswerKeyPrompt(questions: ClassifiedQuestion[]): string {
     questionId: q.questionId,
     globalNumber: q.globalNumber,
     questionType: q.questionType,
+    canonicalTypeLabel: q.canonicalTypeLabel,
     ...(q.questionType === 'mcq' ? { mcqMode: q.isMultiCorrect ? 'multiple_correct' : 'single_correct' } : {}),
+    ...(q.questionType === 'numerical' ? { integerOnly: Boolean(q.integerOnly) } : {}),
     marks: q.marks,
     questionText: q.questionText,
     ...(q.options && q.options.length > 0
@@ -43,38 +50,45 @@ export function buildAnswerKeyPrompt(questions: ClassifiedQuestion[]): string {
   }));
 
   return `You are an expert teacher and examiner writing an authoritative answer key for Graphite.
-Generate answers ONLY for the questions listed below, strictly following the question type format, marks-based depth guide, and generation rules.
+Generate answers ONLY for the questions listed below, strictly following the question type format, marks-based depth guide, scientific accuracy rules, and JSON-safe LaTeX rules.
 
-ANSWER FORMAT BY QUESTION TYPE:
-- mcq: Return correctOptionNumbers (1-indexed integer array matching optionNumber) + 1–2 line explanation in "answer". For "single_correct", return exactly 1 option number. For "multiple_correct", return all correct option numbers.
-- very_short: One-word/direct answer or 1–2 line explanation. (format: "direct")
-- short: 3–4 lines of explanation. (format: "points" or "paragraph")
-- long: 7–8 lines, properly divided into points or paragraphs as requested. (format: "points" or "paragraph")
-- numerical: Formula(s) used + concise calculations + final answer with units. (format: "steps")
-- derivation: Step-by-step mathematical derivation. (format: "steps")
+ANSWER FORMAT & LENGTH BY QUESTION TYPE (treat line counts as guidance, not rigid clipping — cover every requested subpart):
+- mcq: Return correctOptionNumbers (1-indexed integer array matching optionNumber) + 1–2 short sentences in "answer". For "single_correct", return exactly 1 option number. For "multiple_correct", return all correct option numbers.
+- very_short: A word, phrase, or brief explanation of approximately 1–2 lines, depending on the question. (format: "direct")
+- short: Approximately 3–4 concise lines, adjusted to the marks and required subparts. (format: "points" or "paragraph")
+- long: Approximately 7–8 useful lines, organized into points or paragraphs as requested. (format: "points" or "paragraph")
+- numerical: Formula used -> brief substitution/calculation -> clearly identified final answer with units where applicable. Avoid unnecessary narration or repeated variable definitions for low-mark (e.g. 1-mark) numericals. Also return "finalNumericValue" (exact unrounded numeric string, e.g. "1.25" or "3", without units). (format: "steps")
+- derivation: Distinct, ordered mathematical steps formatted as a Markdown numbered list (1., 2., 3., ... each step on its own line), necessary symbol definitions, and a clear final result. (format: "steps")
 
-MARKS-BASED DEPTH GUIDELINES (treat as guidelines, not rigid line counts — always cover what the question asks):
+MARKS-BASED DEPTH GUIDELINES:
+- 1 mark: Direct, minimal formula/result or 1–2 short lines
 - 2 marks: Direct, concise answer
 - 3 marks: Brief explanation covering essential points
 - 4 marks: Moderately detailed answer
 - 5 marks: Complete answer with relevant points and explanation
 
-IMPORTANT GENERATION RULES:
-1. Never unnecessarily expand a short answer.
-2. Never shorten a long theoretical answer just to save tokens.
-3. Match answer depth to the marks allocated.
-4. Use points (markdown bullet/numbered list) when the question asks to list, explain features, advantages, etc.
-5. Use paragraphs when the question asks for descriptive explanations.
-6. Preserve mathematical notation in derivations using LaTeX (single backslash in JSON, e.g. \\frac, \\sqrt, \\int).
-7. Wrap inline math in $...$ and block equations in $$...$$.
-8. Show units in numerical final answers as plain prose text immediately after math closes — NEVER use \\text{} for units inside $...$ (CORRECT: "$v = 12$ m/s", WRONG: "$v = 12\\text{ m/s}$").
-9. Never fabricate numerical values or intermediate steps.
-10. For MCQs, ALWAYS return the correct 1-indexed option number(s) in "correctOptionNumbers", not just the option text.
+SCIENTIFIC ACCURACY, CONDITIONS & AMBIGUITY RULES:
+1. Respect the exact conditions stated in the question. Keep assumptions consistent throughout the entire explanation.
+2. Justify selected options without contradicting governing equations. Example: at fixed current $I$ and carrier density $n$, $v_d = I/(neA)$ depends inversely on cross-sectional area $A$ (never claim $A$ has no effect); under constant potential difference $V$ and unchanged length $L$, $E = V/L$ remains constant (never attribute reduced drift speed to a "lower electric field").
+3. If a question has insufficient information, missing controlled conditions, or ambiguous wording (e.g., asking which parameters affect a quantity without specifying whether $I$ or $V$ is held constant), set "ambiguityFlag": true and explain the ambiguity and the assumption used in "ambiguityNote". Do not fabricate missing conditions silently.
+4. For integer-only numerical questions ("integerOnly": true), NEVER round a mathematically correct fractional value just to force an integer — report the true exact value in both "answer" and "finalNumericValue".
+
+STYLE & JSON-SAFE LATEX RULES:
+5. Never unnecessarily expand a short answer or shorten a long theoretical answer just to save tokens. Match answer depth to allocated marks and cover every requested subpart.
+6. Use Markdown bullet/numbered points when asked to list, explain features, advantages, etc., and paragraphs for descriptive explanations.
+7. JSON-SAFE LATEX ESCAPING: Your response is parsed via JSON.parse(). Inside every JSON string value, escape EVERY LaTeX backslash as a DOUBLE backslash (e.g., "\\\\frac{a}{b}", "\\\\tau", "\\\\rho", "\\\\times", "\\\\sqrt{x}", "\\\\nu", "\\\\vec{E}") so after JSON decoding it is valid single-backslash LaTeX.
+   - WRONG in JSON: "$\\tau$", "$\\rho$", "$\\frac{a}{b}$", "$\\times$"
+   - CORRECT in JSON: "$\\\\tau$", "$\\\\rho$", "$\\\\frac{a}{b}$", "$\\\\times$"
+8. Wrap inline math in $...$ and block equations in $$...$$. Always keep normal spaces between prose words and surrounding math delimiters (e.g., "length $L$ and area $A$").
+9. Show units in numerical final answers as plain prose text immediately after math closes — NEVER use \\\\text{} for units inside $...$ (CORRECT: "$v = 12$ m/s", WRONG: "$v = 12\\\\text{ m/s}$").
+10. Never fabricate numerical values or intermediate steps.
+11. For MCQs, ALWAYS return the correct 1-indexed option number(s) in "correctOptionNumbers", not just option text.
+12. Preserve original question numbering and option mapping.
 
 OUTPUT CONTRACT:
-- Return ONLY a valid JSON object matching: { "answers": [ { "questionId": "...", "format": "direct|points|paragraph|steps", "correctOptionNumbers": [1], "answer": "..." } ] }
+- Return ONLY a valid JSON object matching: { "answers": [ { "questionId": "...", "format": "direct|points|paragraph|steps", "correctOptionNumbers": [1], "finalNumericValue": "1.25", "ambiguityFlag": false, "ambiguityNote": "", "answer": "..." } ] }
 - Include EXACTLY one entry for every questionId in the input, preserving each questionId verbatim.
-- Omit "correctOptionNumbers" (or leave it empty) for non-MCQ questions.
+- Omit "correctOptionNumbers" for non-MCQ questions. Omit "finalNumericValue" for non-numerical questions.
 
 QUESTIONS:
 ${JSON.stringify(serialized, null, 2)}`.trim();
@@ -138,6 +152,9 @@ export function parseAndValidateAnswerBatch(
     if (typeof row.answer !== 'string' || !row.answer.trim()) {
       throw new SyntaxError(`Empty answer text for ${q.questionId}`);
     }
+    if (hasCorruptedLatexControlChars(row.answer)) {
+      throw new SyntaxError(`Corrupted LaTeX control characters detected in answer for ${q.questionId}`);
+    }
 
     const rawFormat = typeof row.format === 'string' ? row.format.trim().toLowerCase() : '';
     const format: AnswerKeyItem['format'] = VALID_FORMATS.has(rawFormat)
@@ -166,6 +183,27 @@ export function parseAndValidateAnswerBatch(
       correctOptionNumbers = Array.from(uniqueNums).sort((a, b) => a - b);
     }
 
+    const finalNumericValue =
+      q.questionType === 'numerical' && typeof row.finalNumericValue === 'string' && row.finalNumericValue.trim()
+        ? row.finalNumericValue.trim()
+        : undefined;
+
+    // Validate ONLY the final numeric response for integer-only questions — never
+    // scan decimals in the question stem, and NEVER round a mathematically correct value.
+    let validationIssue: string | undefined;
+    if (q.questionType === 'numerical' && q.integerOnly && finalNumericValue) {
+      const isInt = isIntegerNumericAnswer(finalNumericValue);
+      if (isInt === false) {
+        validationIssue = `Final answer (${finalNumericValue}) is not an integer, which conflicts with the Integer Type label. The exact unrounded value has been preserved.`;
+      }
+    }
+
+    const ambiguityFlag = Boolean(row.ambiguityFlag === true);
+    const ambiguityNote =
+      typeof row.ambiguityNote === 'string' && row.ambiguityNote.trim()
+        ? row.ambiguityNote.trim()
+        : undefined;
+
     validated[q.questionId] = {
       questionId: q.questionId,
       globalNumber: q.globalNumber,
@@ -174,9 +212,15 @@ export function parseAndValidateAnswerBatch(
       questionType: q.questionType,
       classificationSource: q.classificationSource,
       ...(q.isMultiCorrect !== undefined ? { isMultiCorrect: q.isMultiCorrect } : {}),
+      ...(q.integerOnly !== undefined ? { integerOnly: q.integerOnly } : {}),
+      canonicalTypeLabel: q.canonicalTypeLabel,
       marks: q.marks,
       format,
       ...(correctOptionNumbers ? { correctOptionNumbers } : {}),
+      ...(finalNumericValue ? { finalNumericValue } : {}),
+      ...(ambiguityFlag ? { ambiguityFlag } : {}),
+      ...(ambiguityNote ? { ambiguityNote } : {}),
+      ...(validationIssue ? { validationIssue } : {}),
       answer: row.answer.trim(),
       status: 'completed',
       promptVersion,

@@ -12,9 +12,15 @@ export interface AnswerKeyItem {
   questionType: AnswerQuestionType;
   classificationSource: ClassificationSource;
   isMultiCorrect?: boolean;
+  integerOnly?: boolean;
+  canonicalTypeLabel?: string;
   marks: number;
   format: 'direct' | 'points' | 'paragraph' | 'steps';
   correctOptionNumbers?: number[];
+  finalNumericValue?: string;
+  ambiguityFlag?: boolean;
+  ambiguityNote?: string;
+  validationIssue?: string;
   answer: string;
   status: 'completed' | 'failed';
   promptVersion: string;

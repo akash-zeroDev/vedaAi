@@ -1,17 +1,79 @@
 import type { AssessmentResult } from './promptBuilder';
 
+const MATH_SPAN_RE = /\$\$[\s\S]+?\$\$|\$(?! )[^$\n]+?\$/g;
+
 /**
  * Deterministic, zero-token LaTeX normalization and stable ID tagging.
  * Runs after Stage 1 validation so both question papers and answer keys share
  * canonical questionId / globalNumber mappings without any extra LLM call.
  */
 function normalizeText(value: string): string {
-  return value
-    .replace(/\\n/g, '\n')
+  // Convert literal "\\n" to real newlines ONLY outside math spans so LaTeX
+  // commands starting with \n (\nu, \nabla, \neq, \neg, \not, ...) stay intact.
+  const segments: string[] = [];
+  let cursor = 0;
+  MATH_SPAN_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = MATH_SPAN_RE.exec(value)) !== null) {
+    const prose = value.slice(cursor, match.index).replace(/\\n/g, '\n');
+    const innerTrimmed = match[0].startsWith('$$')
+      ? match[0]
+      : `$${match[0].slice(1, -1).trim()}$`;
+    segments.push(prose, innerTrimmed);
+    cursor = match.index + match[0].length;
+  }
+  segments.push(value.slice(cursor).replace(/\\n/g, '\n'));
+
+  return segments
+    .join('')
     .replace(/\r\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/\$\s+([^$\n]+?)\s+\$/g, (_match, inner: string) => `$${inner.trim()}$`)
     .trim();
+}
+
+// Raw JSON control chars produced when a model emits unescaped single-backslash
+// LaTeX inside JSON strings (e.g. "\tau" -> TAB+"au", "\rho" -> CR+"ho",
+// "\frac" -> FF+"rac", "\beta" -> BS+"eta").
+const CORRUPTED_MATH_CONTROL_RE = /[\u0008\u0009\u000c\u000d]/;
+
+/**
+ * Checks strictly inside $...$ / $$...$$ math spans for raw control characters
+ * that indicate corrupted JSON-decoded LaTeX commands. Never guesses about
+ * tabs or whitespace in plain prose.
+ * Note: lookahead uses (?! ) rather than (?!\s) so leading \t/\r/\f inside math
+ * (e.g. "$\tau$" decoded as "$<TAB>au$") is caught reliably.
+ */
+export function findCorruptedLatexInMath(value: string): string[] {
+  if (!value || typeof value !== 'string') return [];
+  const findings: string[] = [];
+  MATH_SPAN_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = MATH_SPAN_RE.exec(value)) !== null) {
+    if (CORRUPTED_MATH_CONTROL_RE.test(match[0])) {
+      findings.push(match[0]);
+    }
+  }
+  return findings;
+}
+
+export function hasCorruptedLatexControlChars(value: string): boolean {
+  return findCorruptedLatexInMath(value).length > 0;
+}
+
+export function assessmentHasCorruptedLatex(content: AssessmentResult): boolean {
+  if (!Array.isArray(content?.sections)) return false;
+  for (const section of content.sections) {
+    if (hasCorruptedLatexControlChars(section.sectionTitle ?? section.title ?? '')) return true;
+    if (hasCorruptedLatexControlChars(section.instructions ?? section.instruction ?? '')) return true;
+    for (const q of section.questions ?? []) {
+      if (hasCorruptedLatexControlChars(q.questionText ?? q.text ?? '')) return true;
+      for (const opt of q.options ?? []) {
+        if (hasCorruptedLatexControlChars(opt)) return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function refineAndTagAssessment(content: AssessmentResult): AssessmentResult {
