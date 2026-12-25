@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
-import { Loader2, Printer, X } from "lucide-react";
+import { Check, ChevronDown, Loader2, Printer, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { captureEvent, resetAnalytics } from "@/lib/analytics";
 import type { PaperSummary } from "@/lib/assignments";
@@ -332,6 +332,189 @@ function formatAnswerKeyBadge(paper: { answerKeyStatus?: AnswerKeyStatus; answer
   }
 }
 
+const PRINT_MODE_OPTIONS: Array<{ value: PrintMode; label: string; hint: string }> = [
+  { value: "paper", label: "Paper", hint: "Questions only" },
+  { value: "answer_key", label: "Answer Key", hint: "Solutions only" },
+  { value: "both", label: "Both", hint: "Paper + key" },
+];
+
+function PrintModeDropdown({ value, onChange }: { value: PrintMode; onChange: (mode: PrintMode) => void }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeOption = PRINT_MODE_OPTIONS.find(opt => opt.value === value) ?? PRINT_MODE_OPTIONS[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: globalThis.PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [open]);
+
+  const moveFocus = (nextIndex: number) => {
+    const count = PRINT_MODE_OPTIONS.length;
+    const wrapped = (nextIndex + count) % count;
+    optionRefs.current[wrapped]?.focus();
+  };
+
+  return (
+    <div ref={wrapRef} className={styles.agedDropdown}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={styles.agedDropdownTrigger}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Print mode: ${activeOption.label}`}
+        onClick={() => setOpen(prev => !prev)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
+            const currentIdx = Math.max(0, PRINT_MODE_OPTIONS.findIndex(opt => opt.value === value));
+            requestAnimationFrame(() => moveFocus(currentIdx));
+          }
+        }}
+      >
+        <span>{activeOption.label}</span>
+        <ChevronDown
+          size={13}
+          strokeWidth={2.4}
+          aria-hidden="true"
+          className={styles.agedDropdownChevron}
+          data-open={open ? "true" : "false"}
+        />
+      </button>
+
+      {open && (
+        <div role="listbox" aria-label="Print mode" className={styles.agedDropdownMenu}>
+          {PRINT_MODE_OPTIONS.map((option, idx) => {
+            const selected = option.value === value;
+            return (
+              <button
+                key={option.value}
+                ref={el => { optionRefs.current[idx] = el; }}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={styles.agedDropdownOption}
+                data-selected={selected ? "true" : "false"}
+                onClick={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                  triggerRef.current?.focus();
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    moveFocus(idx + 1);
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    moveFocus(idx - 1);
+                  } else if (event.key === "Home") {
+                    event.preventDefault();
+                    moveFocus(0);
+                  } else if (event.key === "End") {
+                    event.preventDefault();
+                    moveFocus(PRINT_MODE_OPTIONS.length - 1);
+                  }
+                }}
+              >
+                <span className={styles.agedDropdownCheck} aria-hidden="true">
+                  {selected ? <Check size={13} strokeWidth={2.6} /> : null}
+                </span>
+                <span className={styles.agedDropdownText}>
+                  <strong>{option.label}</strong>
+                  <span>{option.hint}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SlidingPaperTabs({
+  activeTab,
+  answerKeyLabel,
+  onChange,
+}: {
+  activeTab: "paper" | "answer_key";
+  answerKeyLabel: string;
+  onChange: (next: "paper" | "answer_key") => void;
+}) {
+  const paperTabRef = useRef<HTMLButtonElement>(null);
+  const answerTabRef = useRef<HTMLButtonElement>(null);
+  const [indicator, setIndicator] = useState<{ x: number; w: number; ready: boolean }>({ x: 0, w: 0, ready: false });
+
+  useEffect(() => {
+    const update = () => {
+      const target = activeTab === "answer_key" ? answerTabRef.current : paperTabRef.current;
+      if (!target) return;
+      setIndicator({ x: target.offsetLeft, w: target.offsetWidth, ready: true });
+    };
+    update();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    if (paperTabRef.current) observer?.observe(paperTabRef.current);
+    if (answerTabRef.current) observer?.observe(answerTabRef.current);
+    window.addEventListener("resize", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [activeTab, answerKeyLabel]);
+
+  return (
+    <div className={styles.agedTabs} role="tablist" aria-label="Paper view">
+      <span
+        className={styles.agedTabIndicator}
+        aria-hidden="true"
+        data-ready={indicator.ready ? "true" : "false"}
+        style={{ transform: `translateX(${indicator.x}px)`, width: `${indicator.w}px` }}
+      />
+      <button
+        ref={paperTabRef}
+        type="button"
+        role="tab"
+        aria-selected={activeTab === "paper"}
+        className={styles.agedTab}
+        onClick={() => onChange("paper")}
+      >
+        Paper
+      </button>
+      <button
+        ref={answerTabRef}
+        type="button"
+        role="tab"
+        aria-selected={activeTab === "answer_key"}
+        className={styles.agedTab}
+        onClick={() => onChange("answer_key")}
+      >
+        {answerKeyLabel}
+      </button>
+    </div>
+  );
+}
+
 function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChange }: {
   signedIn: boolean; user: Profile | null; createHref: string; initialPapers?: Paper[]; onPrintPaperChange: (paper: LoadedPaper | null) => void;
 }) {
@@ -348,6 +531,8 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
   const [modalStatus, setModalStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [modalError, setModalError] = useState<string | null>(null);
   const [modalView, setModalView] = useState<"paper" | "answer_key">("paper");
+  const [viewAnimated, setViewAnimated] = useState(false);
+  const agedScrollRef = useRef<HTMLDivElement>(null);
   const [printMode, setPrintMode] = useState<PrintMode>("paper");
   const [answerKeyBusy, setAnswerKeyBusy] = useState(false);
   const [answerKeyNotice, setAnswerKeyNotice] = useState<string | null>(null);
@@ -393,6 +578,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
     setOpenedPaper(paper);
     setModalError(null);
     setModalView("paper");
+    setViewAnimated(false);
     setPrintMode("paper");
     setAnswerKeyNotice(null);
     setPromptMismatch(null);
@@ -467,6 +653,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
     setModalStatus("idle");
     setModalError(null);
     setModalView("paper");
+    setViewAnimated(false);
     setAnswerKeyNotice(null);
     setPromptMismatch(null);
   };
@@ -537,6 +724,15 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
       setAnswerKeyNotice("Network error while starting answer key generation.");
     } finally {
       setAnswerKeyBusy(false);
+    }
+  };
+
+  const switchModalView = (next: "paper" | "answer_key") => {
+    if (next === modalView) return;
+    setViewAnimated(true);
+    setModalView(next);
+    if (agedScrollRef.current) {
+      agedScrollRef.current.scrollTop = 0;
     }
   };
 
@@ -727,29 +923,15 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
               <div className={styles.agedToolbarLeft}>
                 <span className={styles.agedBadge}>GRAPHITE · ARCHIVE PAPER</span>
                 {modalStatus === "ready" && openedResult && hasAnswerKeySection && (
-                  <div className={styles.agedTabs} role="tablist" aria-label="Paper view">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={modalView === "paper"}
-                      className={styles.agedTab}
-                      onClick={() => setModalView("paper")}
-                    >
-                      Paper
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={modalView === "answer_key"}
-                      className={styles.agedTab}
-                      onClick={() => setModalView("answer_key")}
-                    >
-                      Answer Key
-                      {answerKeyInFlight
-                        ? ` (${openedResult.answerKeyCompletedCount ?? 0}/${openedResult.answerKeyTotalQuestions ?? openedResult.sections.reduce((s, sec) => s + (sec.questions?.length ?? 0), 0)})`
-                        : ""}
-                    </button>
-                  </div>
+                  <SlidingPaperTabs
+                    activeTab={modalView}
+                    answerKeyLabel={
+                      answerKeyInFlight
+                        ? `Answer Key (${openedResult.answerKeyCompletedCount ?? 0}/${openedResult.answerKeyTotalQuestions ?? openedResult.sections.reduce((s, sec) => s + (sec.questions?.length ?? 0), 0)})`
+                        : "Answer Key"
+                    }
+                    onChange={switchModalView}
+                  />
                 )}
               </div>
               <div className={styles.agedToolbarActions}>
@@ -778,16 +960,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
                 {modalStatus === "ready" && openedResult && (
                   openedResult.answerKey && openedResult.answerKey.completedCount > 0 ? (
                     <div className={styles.agedPrintGroup}>
-                      <select
-                        aria-label="Print mode"
-                        className={styles.agedPrintSelect}
-                        value={printMode}
-                        onChange={(e) => setPrintMode(e.target.value as PrintMode)}
-                      >
-                        <option value="paper">Print: Paper</option>
-                        <option value="answer_key">Print: Answer Key</option>
-                        <option value="both">Print: Both</option>
-                      </select>
+                      <PrintModeDropdown value={printMode} onChange={setPrintMode} />
                       <button type="button" className={styles.agedBtn} onClick={() => handlePrint()} aria-label="Print selected document" title="Print">
                         <Printer size={14} strokeWidth={2.2} aria-hidden="true" />
                         <span>Print</span>
@@ -807,7 +980,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
               </div>
             </header>
 
-            <div className={styles.agedScroll}>
+            <div ref={agedScrollRef} className={styles.agedScroll}>
               <div className={styles.agedHead}>
                 <p className={styles.agedSchool}>{user?.schoolName || "The Assessment Desk"}</p>
                 <h1 id="paper-modal-title" className={styles.agedTitle}>
@@ -867,15 +1040,26 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
 
               {modalStatus === "ready" && openedResult && (
                 openedResult.sections.length > 0 ? (
-                  modalView === "answer_key" ? (
-                    <AnswerKeyRenderer
-                      sections={openedResult.sections}
-                      answerKey={openedResult.answerKey}
-                      variant="vintage"
-                    />
-                  ) : (
-                    <AssessmentRenderer data={openedResult.sections} variant="vintage" />
-                  )
+                  <div
+                    key={modalView}
+                    role="tabpanel"
+                    aria-label={modalView === "answer_key" ? "Answer Key" : "Question Paper"}
+                    className={
+                      viewAnimated
+                        ? (modalView === "answer_key" ? styles.agedPaneFromRight : styles.agedPaneFromLeft)
+                        : undefined
+                    }
+                  >
+                    {modalView === "answer_key" ? (
+                      <AnswerKeyRenderer
+                        sections={openedResult.sections}
+                        answerKey={openedResult.answerKey}
+                        variant="vintage"
+                      />
+                    ) : (
+                      <AssessmentRenderer data={openedResult.sections} variant="vintage" />
+                    )}
+                  </div>
                 ) : (
                   <p className={styles.agedStatusNote}>No questions found in this paper.</p>
                 )
