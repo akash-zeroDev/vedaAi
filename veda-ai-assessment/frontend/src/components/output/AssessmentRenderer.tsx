@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
+import { normalizeDisplayText } from '@/lib/markdownText';
 
 export interface Question {
   text?: string;
@@ -69,7 +70,7 @@ const AssessmentRenderer: React.FC<AssessmentRendererProps> = ({ data, variant =
             </h2>
             {section.instructions && (
               <p className={`text-[12px] md:text-[16px] italic ${mutedInkClass} leading-[18px] md:leading-[25.6px] whitespace-pre-wrap`}>
-                {section.instructions.replace(/\\n(?![a-zA-Z])/g, '\n')}
+                {normalizeDisplayText(section.instructions)}
               </p>
             )}
           </div>
@@ -85,7 +86,7 @@ const AssessmentRenderer: React.FC<AssessmentRendererProps> = ({ data, variant =
                     <div className="flex flex-col gap-[6px] md:gap-[8px] w-full">
                       <div className={`text-[12px] md:text-[16px] font-normal tracking-[-0.3px] md:tracking-[-0.64px] leading-[20px] md:leading-[25.6px] ${inkClass} whitespace-pre-wrap [&>p]:m-0`}>
                         <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
-                          {(question.questionText || question.text || '').replace(/\\n(?![a-zA-Z])/g, '\n').replace(/\*?\*?(Sub-questions?|Sub-parts?|Sub questions?):?\*?\*?/gi, '').replace(/\n{3,}/g, '\n\n').trim()}
+                          {normalizeDisplayText((question.questionText || question.text || '').replace(/\*?\*?(Sub-questions?|Sub-parts?|Sub questions?):?\*?\*?/gi, ''))}
                         </ReactMarkdown>
                       </div>
                       {question.options && question.options.length > 0 && (
@@ -99,7 +100,7 @@ const AssessmentRenderer: React.FC<AssessmentRendererProps> = ({ data, variant =
                                 </span>
                                 <div className={`text-[12px] md:text-[16px] font-normal tracking-[-0.3px] md:tracking-[-0.64px] leading-[20px] md:leading-[25.6px] ${inkClass} whitespace-pre-wrap [&>p]:m-0`}>
                                   <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
-                                    {cleanOpt.replace(/\\n(?![a-zA-Z])/g, '\n')}
+                                    {normalizeDisplayText(cleanOpt)}
                                   </ReactMarkdown>
                                 </div>
                               </div>

@@ -52,7 +52,7 @@ export async function initializeAnswerKey(params: {
 }): Promise<AnswerKeyData> {
   const { assignmentId, questionPaperGenerationId, promptVersion, totalQuestions, totalBatches, forceReset } = params;
   const filter = { assignmentId, ...paperGenerationFilter(questionPaperGenerationId) };
-  const existing = await Result.findOne(filter).lean<{ answerKey?: AnswerKeyData } | null>();
+  const existing = await Result.findOne(filter).lean<{ answerKey?: AnswerKeyData; previousAnswerKey?: AnswerKeyData } | null>();
 
   if (
     !forceReset &&
@@ -113,7 +113,26 @@ export async function initializeAnswerKey(params: {
     updatedAt: new Date(),
   };
 
-  await Result.updateOne(filter, { $set: { answerKey: initial } });
+  // Preserve an existing usable answer key (e.g. v1.0.0) until a replacement
+  // completes successfully. Never overwrite an existing previousAnswerKey with
+  // a partially generated replacement on a subsequent regeneration attempt.
+  const hasExistingBackup = Boolean(existing?.previousAnswerKey);
+  const preserveBackup = Boolean(
+    forceReset &&
+    !hasExistingBackup &&
+    existing?.answerKey &&
+    (existing.answerKey.completedCount ?? countCompletedItems(existing.answerKey.items ?? {})) > 0,
+  );
+
+  await Result.updateOne(
+    filter,
+    {
+      $set: {
+        answerKey: initial,
+        ...(preserveBackup ? { previousAnswerKey: existing!.answerKey } : {}),
+      },
+    },
+  );
   await Assignment.updateOne(
     { _id: assignmentId, ...paperGenerationFilter(questionPaperGenerationId) },
     {
@@ -233,6 +252,7 @@ export const answerKeyStore: AnswerKeyStore = {
           'answerKey.tokenUsage.outputTokens': batchUsage.outputTokens,
           'answerKey.tokenUsage.totalTokens': batchUsage.totalTokens,
         },
+        ...(status === 'completed' ? { $unset: { previousAnswerKey: 1 } } : {}),
       },
       { new: true },
     ).lean<{ answerKey?: AnswerKeyData } | null>();
@@ -266,7 +286,7 @@ export const answerKeyStore: AnswerKeyStore = {
       'answerKey.promptVersion': promptVersion,
     };
 
-    const doc = await Result.findOne(filter, { answerKey: 1 }).lean<{ answerKey?: AnswerKeyData } | null>();
+    const doc = await Result.findOne(filter, { answerKey: 1, previousAnswerKey: 1 }).lean<{ answerKey?: AnswerKeyData; previousAnswerKey?: AnswerKeyData } | null>();
     const current = doc?.answerKey;
     if (!current) return null;
 
@@ -291,6 +311,34 @@ export const answerKeyStore: AnswerKeyStore = {
       failedBatches,
       failedQuestionIds,
     });
+
+    // On terminal failure with zero new answers, keep previousAnswerKey backed up
+    // AND restore it into answerKey only when no partial progress exists.
+    // On partial failure, keep BOTH partial answerKey progress and the intact
+    // previousAnswerKey backup until the replacement finishes completely.
+    if (status === 'failed' && completedCount === 0 && doc?.previousAnswerKey) {
+      const restored = doc.previousAnswerKey;
+      await Result.updateOne(
+        filter,
+        {
+          $set: { answerKey: restored },
+        },
+      );
+      await Assignment.updateOne(
+        { _id: assignmentId, ...paperGenerationFilter(questionPaperGenerationId) },
+        {
+          $set: {
+            answerKeyStatus: restored.status,
+            answerKeyPromptVersion: restored.promptVersion,
+            answerKeyCompletedCount: restored.completedCount,
+            answerKeyTotalQuestions: restored.totalQuestions,
+            answerKeyTokenUsage: restored.tokenUsage,
+            answerKeyFailureCategory: failureCategory,
+          },
+        },
+      );
+      return restored;
+    }
 
     const updated = await Result.findOneAndUpdate(
       filter,

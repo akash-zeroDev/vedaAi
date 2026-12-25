@@ -1,6 +1,61 @@
 import type { AssessmentResult } from './promptBuilder';
 
-const MATH_SPAN_RE = /\$\$[\s\S]+?\$\$|\$(?! )[^$\n]+?\$/g;
+interface TextSegment {
+  kind: 'prose' | 'math';
+  block?: boolean;
+  raw: string;
+}
+
+/**
+ * Deterministic left-to-right tokenizer separating prose from $...$ and $$...$$
+ * math spans (ignoring escaped \$). Prevents regex lookahead pitfalls such as
+ * bridging across prose between two inline math spans ("$L$ and $A$") or
+ * skipping leading control chars ("\t" from unescaped "\tau").
+ */
+export function splitMathAndProse(value: string): TextSegment[] {
+  const segments: TextSegment[] = [];
+  let proseStart = 0;
+  let i = 0;
+
+  while (i < value.length) {
+    if (value[i] === '\\' && value[i + 1] === '$') {
+      i += 2;
+      continue;
+    }
+    if (value[i] === '$') {
+      const isBlock = value[i + 1] === '$';
+      const delim = isBlock ? '$$' : '$';
+      const searchFrom = i + delim.length;
+      let close = -1;
+      for (let j = searchFrom; j < value.length; j++) {
+        if (value[j] === '\\' && value[j + 1] === '$') {
+          j++;
+          continue;
+        }
+        if (!isBlock && value[j] === '\n') break;
+        if (isBlock ? (value[j] === '$' && value[j + 1] === '$') : value[j] === '$') {
+          close = j;
+          break;
+        }
+      }
+      if (close !== -1) {
+        if (i > proseStart) {
+          segments.push({ kind: 'prose', raw: value.slice(proseStart, i) });
+        }
+        segments.push({ kind: 'math', block: isBlock, raw: value.slice(i, close + delim.length) });
+        i = close + delim.length;
+        proseStart = i;
+        continue;
+      }
+    }
+    i++;
+  }
+
+  if (proseStart < value.length) {
+    segments.push({ kind: 'prose', raw: value.slice(proseStart) });
+  }
+  return segments;
+}
 
 /**
  * Deterministic, zero-token LaTeX normalization and stable ID tagging.
@@ -8,53 +63,38 @@ const MATH_SPAN_RE = /\$\$[\s\S]+?\$\$|\$(?! )[^$\n]+?\$/g;
  * canonical questionId / globalNumber mappings without any extra LLM call.
  */
 function normalizeText(value: string): string {
-  // Convert literal "\\n" to real newlines ONLY outside math spans so LaTeX
-  // commands starting with \n (\nu, \nabla, \neq, \neg, \not, ...) stay intact.
-  const segments: string[] = [];
-  let cursor = 0;
-  MATH_SPAN_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = MATH_SPAN_RE.exec(value)) !== null) {
-    const prose = value.slice(cursor, match.index).replace(/\\n/g, '\n');
-    const innerTrimmed = match[0].startsWith('$$')
-      ? match[0]
-      : `$${match[0].slice(1, -1).trim()}$`;
-    segments.push(prose, innerTrimmed);
-    cursor = match.index + match[0].length;
-  }
-  segments.push(value.slice(cursor).replace(/\\n/g, '\n'));
-
-  return segments
+  return splitMathAndProse(value)
+    .map(seg => {
+      if (seg.kind === 'prose') {
+        return seg.raw.replace(/\\n/g, '\n');
+      }
+      if (seg.block) {
+        return seg.raw;
+      }
+      return `$${seg.raw.slice(1, -1).trim()}$`;
+    })
     .join('')
     .replace(/\r\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
-    .replace(/\$\s+([^$\n]+?)\s+\$/g, (_match, inner: string) => `$${inner.trim()}$`)
     .trim();
 }
 
 // Raw JSON control chars produced when a model emits unescaped single-backslash
 // LaTeX inside JSON strings (e.g. "\tau" -> TAB+"au", "\rho" -> CR+"ho",
-// "\frac" -> FF+"rac", "\beta" -> BS+"eta").
-const CORRUPTED_MATH_CONTROL_RE = /[\u0008\u0009\u000c\u000d]/;
+// "\frac" -> FF+"rac", "\beta" -> BS+"eta"). Bare \r only (not \r\n CRLF) so
+// valid multiline math with Windows line endings is never falsely rejected.
+const CORRUPTED_MATH_CONTROL_RE = /[\u0008\u0009\u000c]|\u000d(?!\n)/;
 
 /**
  * Checks strictly inside $...$ / $$...$$ math spans for raw control characters
  * that indicate corrupted JSON-decoded LaTeX commands. Never guesses about
  * tabs or whitespace in plain prose.
- * Note: lookahead uses (?! ) rather than (?!\s) so leading \t/\r/\f inside math
- * (e.g. "$\tau$" decoded as "$<TAB>au$") is caught reliably.
  */
 export function findCorruptedLatexInMath(value: string): string[] {
   if (!value || typeof value !== 'string') return [];
-  const findings: string[] = [];
-  MATH_SPAN_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = MATH_SPAN_RE.exec(value)) !== null) {
-    if (CORRUPTED_MATH_CONTROL_RE.test(match[0])) {
-      findings.push(match[0]);
-    }
-  }
-  return findings;
+  return splitMathAndProse(value)
+    .filter(seg => seg.kind === 'math' && CORRUPTED_MATH_CONTROL_RE.test(seg.raw))
+    .map(seg => seg.raw);
 }
 
 export function hasCorruptedLatexControlChars(value: string): boolean {

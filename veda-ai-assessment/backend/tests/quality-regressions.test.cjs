@@ -264,3 +264,271 @@ test('answer-key prompt v1.1.0 enforces scientific consistency, ambiguity flaggi
   assert.deepEqual(parsed['S1-Q1'].correctOptionNumbers, [1, 2, 3]);
   assert.equal(parsed['S2-Q1'].answer.split('\n').length, 3);
 });
+
+test('inline math pairs, \\nu/\\nabla/\\neq/\\not, literal \\\\n, and valid multiline math are preserved safely', () => {
+  const input = {
+    sections: [{
+      sectionTitle: 'Section A',
+      instructions: 'Line 1\\nShow steps.',
+      questions: [{
+        questionText: 'For a wire of length $L$ and cross-sectional area $A$ with $\\nu$, $\\nabla V$, $a \\neq b$, and $\\not\\in$:\\nProve: $$\\begin{aligned}\nE &= -\\nabla V \\\\\r\nJ &= \\sigma E\n\\end{aligned}$$',
+        difficulty: 'Hard',
+        marks: 2,
+        options: [],
+      }],
+    }],
+  };
+
+  const refined = refineAndTagAssessment(input);
+  const text = refined.sections[0].questions[0].questionText;
+
+  // Two inline math spans MUST NOT merge into "$L$$and cross-sectional area$$A$"
+  assert.ok(text.includes('length $L$ and cross-sectional area $A$'), `unexpected text: ${text}`);
+  assert.ok(!text.includes('$$and'));
+
+  // All \n-prefixed LaTeX commands stay intact
+  assert.ok(text.includes('$\\nu$'));
+  assert.ok(text.includes('$\\nabla V$'));
+  assert.ok(text.includes('$a \\neq b$'));
+  assert.ok(text.includes('$\\not\\in$'));
+
+  // Literal \\n outside math becomes a real newline (even before a letter like "Prove")
+  assert.ok(text.includes(':\\n'.replace('\\n', '\n') + 'Prove:'));
+
+  // Valid multiline $$...$$ (including CRLF \r\n) is NOT flagged as corrupted LaTeX
+  assert.equal(hasCorruptedLatexControlChars('$$a = 1\r\nb = 2$$'), false);
+  assert.equal(hasCorruptedLatexControlChars('$$a = 1\nb = 2$$'), false);
+  assert.equal(assessmentHasCorruptedLatex(refined), false);
+});
+
+test('partial replacement failure (3/12) and subsequent regeneration preserve original 12-answer backup until replacement completes', async t => {
+  const Result = require('../src/models/Result').default;
+  const Assignment = require('../src/models/Assignment').default;
+  const { initializeAnswerKey, answerKeyStore } = require('../src/workers/answerKeyPersistence');
+
+  const makeItems = (count, version, prefix) => {
+    const items = {};
+    for (let i = 1; i <= count; i++) {
+      const qId = `S1-Q${i}`;
+      items[qId] = {
+        questionId: qId,
+        globalNumber: i,
+        sectionIndex: 0,
+        questionIndex: i - 1,
+        questionType: 'short',
+        classificationSource: 'metadata',
+        marks: 1,
+        format: 'direct',
+        answer: `${prefix} answer ${i}`,
+        status: 'completed',
+        promptVersion: version,
+        generatedAt: new Date(),
+      };
+    }
+    return items;
+  };
+
+  const original12 = {
+    status: 'completed',
+    questionPaperGenerationId: 'gen-1',
+    promptVersion: '1.0.0',
+    totalQuestions: 12,
+    completedCount: 12,
+    totalBatches: 2,
+    completedBatches: ['b1', 'b2'],
+    failedBatches: [],
+    failedQuestionIds: [],
+    tokenUsage: { inputTokens: 200, outputTokens: 100, totalTokens: 300, usageAvailable: true },
+    batchUsage: {},
+    items: makeItems(12, '1.0.0', 'Original v1'),
+    updatedAt: new Date(),
+  };
+
+  const dbDoc = { answerKey: original12, previousAnswerKey: undefined };
+  const applyUpdate = (update) => {
+    if (update.$set) {
+      for (const [key, val] of Object.entries(update.$set)) {
+        if (key === 'answerKey') dbDoc.answerKey = val;
+        else if (key === 'previousAnswerKey') dbDoc.previousAnswerKey = val;
+        else if (key.startsWith('answerKey.')) {
+          const pathParts = key.slice('answerKey.'.length).split('.');
+          let target = dbDoc.answerKey;
+          for (let k = 0; k < pathParts.length - 1; k++) {
+            if (!target[pathParts[k]]) target[pathParts[k]] = {};
+            target = target[pathParts[k]];
+          }
+          target[pathParts[pathParts.length - 1]] = val;
+        }
+      }
+    }
+    if (update.$inc) {
+      for (const [key, val] of Object.entries(update.$inc)) {
+        if (key.startsWith('answerKey.tokenUsage.')) {
+          const field = key.slice('answerKey.tokenUsage.'.length);
+          dbDoc.answerKey.tokenUsage[field] += val;
+        }
+      }
+    }
+    if (update.$unset?.previousAnswerKey) {
+      delete dbDoc.previousAnswerKey;
+    }
+  };
+
+  t.mock.method(Result, 'findOne', () => ({ lean: async () => dbDoc }));
+  t.mock.method(Result, 'updateOne', async (_filter, update) => {
+    applyUpdate(update);
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(Result, 'findOneAndUpdate', (_filter, update) => {
+    applyUpdate(update);
+    return { lean: async () => dbDoc };
+  });
+  t.mock.method(Assignment, 'updateOne', async () => ({ modifiedCount: 1 }));
+
+  // Step 2: Regeneration starts -> original 12-answer key saved in previousAnswerKey
+  await initializeAnswerKey({
+    assignmentId: 'a1',
+    questionPaperGenerationId: 'gen-1',
+    promptVersion: '1.1.0',
+    totalQuestions: 12,
+    totalBatches: 2,
+    forceReset: true,
+  });
+  assert.equal(dbDoc.previousAnswerKey.completedCount, 12);
+  assert.equal(dbDoc.previousAnswerKey.promptVersion, '1.0.0');
+
+  // Step 3: Replacement produces 3 answers
+  const batch1Items = makeItems(3, '1.1.0', 'New v1.1');
+  const afterBatch1 = await answerKeyStore.saveBatchAnswers({
+    assignmentId: 'a1',
+    questionPaperGenerationId: 'gen-1',
+    promptVersion: '1.1.0',
+    batchId: 'b1',
+    items: batch1Items,
+    batchUsage: {
+      batchId: 'b1',
+      inputTokens: 90,
+      outputTokens: 60,
+      totalTokens: 150,
+      usageAvailable: true,
+      estimatedOutputTokens: 100,
+      maxOutputTokens: 1024,
+      completedAt: new Date(),
+    },
+  });
+  assert.equal(afterBatch1.completedCount, 3);
+  assert.equal(afterBatch1.status, 'processing');
+  assert.equal(dbDoc.previousAnswerKey.completedCount, 12); // still intact!
+
+  // Step 4: Later batch fails terminally -> status is 'partial', backup MUST stay intact!
+  const remainingIds = Array.from({ length: 9 }, (_, i) => `S1-Q${i + 4}`);
+  const afterPartialFail = await answerKeyStore.markBatchFailed({
+    assignmentId: 'a1',
+    questionPaperGenerationId: 'gen-1',
+    promptVersion: '1.1.0',
+    batchId: 'b2',
+    questionIds: remainingIds,
+    failureCategory: 'daily_quota',
+  });
+  assert.equal(afterPartialFail.status, 'partial');
+  assert.equal(afterPartialFail.completedCount, 3);
+  assert.equal(dbDoc.previousAnswerKey.completedCount, 12);
+  assert.equal(dbDoc.previousAnswerKey.items['S1-Q12'].answer, 'Original v1 answer 12');
+
+  // Step 5: User attempts regeneration again -> MUST NOT overwrite previousAnswerKey with the 3-answer partial!
+  await initializeAnswerKey({
+    assignmentId: 'a1',
+    questionPaperGenerationId: 'gen-1',
+    promptVersion: '1.1.0',
+    totalQuestions: 12,
+    totalBatches: 2,
+    forceReset: true,
+  });
+  assert.equal(dbDoc.previousAnswerKey.completedCount, 12);
+  assert.equal(dbDoc.previousAnswerKey.promptVersion, '1.0.0');
+  assert.equal(dbDoc.previousAnswerKey.items['S1-Q1'].answer, 'Original v1 answer 1');
+
+  // Step 6: Once replacement finishes all 12 answers -> previousAnswerKey is cleared!
+  const all12New = makeItems(12, '1.1.0', 'Final v1.1');
+  const afterComplete = await answerKeyStore.saveBatchAnswers({
+    assignmentId: 'a1',
+    questionPaperGenerationId: 'gen-1',
+    promptVersion: '1.1.0',
+    batchId: 'b1',
+    items: all12New,
+    batchUsage: {
+      batchId: 'b1',
+      inputTokens: 220,
+      outputTokens: 180,
+      totalTokens: 400,
+      usageAvailable: true,
+      estimatedOutputTokens: 250,
+      maxOutputTokens: 2048,
+      completedAt: new Date(),
+    },
+  });
+  assert.equal(afterComplete.status, 'completed');
+  assert.equal(afterComplete.completedCount, 12);
+  assert.equal(dbDoc.previousAnswerKey, undefined);
+});
+
+test('non-destructive v1.0.0 -> v1.1.0 regeneration preserves previousAnswerKey and restores it on total failure', async t => {
+  const Result = require('../src/models/Result').default;
+  const Assignment = require('../src/models/Assignment').default;
+  const { initializeAnswerKey, answerKeyStore } = require('../src/workers/answerKeyPersistence');
+
+  const v1Key = {
+    status: 'completed',
+    questionPaperGenerationId: 'gen-1',
+    promptVersion: '1.0.0',
+    totalQuestions: 1,
+    completedCount: 1,
+    totalBatches: 1,
+    completedBatches: ['compact-0'],
+    failedBatches: [],
+    failedQuestionIds: [],
+    tokenUsage: { inputTokens: 80, outputTokens: 40, totalTokens: 120, usageAvailable: true },
+    batchUsage: {},
+    items: { 'S1-Q1': { questionId: 'S1-Q1', status: 'completed', promptVersion: '1.0.0', answer: 'Usable v1 answer' } },
+    updatedAt: new Date(),
+  };
+
+  let dbDoc = { answerKey: v1Key, previousAnswerKey: undefined };
+  t.mock.method(Result, 'findOne', () => ({ lean: async () => dbDoc }));
+  t.mock.method(Result, 'updateOne', async (_filter, update) => {
+    if (update.$set?.answerKey) dbDoc.answerKey = update.$set.answerKey;
+    if (update.$set?.previousAnswerKey) dbDoc.previousAnswerKey = update.$set.previousAnswerKey;
+    if (update.$unset?.previousAnswerKey) delete dbDoc.previousAnswerKey;
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(Result, 'findOneAndUpdate', () => ({ lean: async () => dbDoc }));
+  t.mock.method(Assignment, 'updateOne', async () => ({ modifiedCount: 1 }));
+
+  // 1. Start forced v1.1.0 regeneration -> v1.0.0 backed up to previousAnswerKey
+  await initializeAnswerKey({
+    assignmentId: 'a1',
+    questionPaperGenerationId: 'gen-1',
+    promptVersion: '1.1.0',
+    totalQuestions: 1,
+    totalBatches: 1,
+    forceReset: true,
+  });
+  assert.equal(dbDoc.answerKey.promptVersion, '1.1.0');
+  assert.equal(dbDoc.previousAnswerKey.promptVersion, '1.0.0');
+  assert.equal(dbDoc.previousAnswerKey.items['S1-Q1'].answer, 'Usable v1 answer');
+
+  // 2. If regeneration fails with 0 completed answers -> v1.0.0 is restored!
+  const restored = await answerKeyStore.markBatchFailed({
+    assignmentId: 'a1',
+    questionPaperGenerationId: 'gen-1',
+    promptVersion: '1.1.0',
+    batchId: 'compact-0',
+    questionIds: ['S1-Q1'],
+    failureCategory: 'daily_quota',
+  });
+  assert.equal(restored.promptVersion, '1.0.0');
+  assert.equal(restored.status, 'completed');
+  assert.equal(restored.items['S1-Q1'].answer, 'Usable v1 answer');
+  // Backup stays preserved until a replacement completes successfully.
+  assert.equal(dbDoc.previousAnswerKey.promptVersion, '1.0.0');
+});

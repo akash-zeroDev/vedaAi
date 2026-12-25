@@ -33,6 +33,8 @@ type LoadedPaper = {
   createdAt?: string;
   generationId?: string;
   answerKey?: AnswerKeyData | null;
+  previousAnswerKey?: AnswerKeyData | null;
+  currentAnswerKeyPromptVersion?: string;
   answerKeyStatus: AnswerKeyStatus;
   answerKeyCompletedCount?: number;
   answerKeyTotalQuestions?: number;
@@ -319,6 +321,8 @@ async function fetchPaperResult(paper: Paper, signal: AbortSignal): Promise<Load
   const rawContent = data.content ?? data;
   const sections: Section[] = Array.isArray(rawContent) ? rawContent : rawContent?.sections ?? [];
   const answerKey: AnswerKeyData | null = data.answerKey ?? null;
+  const previousAnswerKey: AnswerKeyData | null = data.previousAnswerKey ?? null;
+  const currentAnswerKeyPromptVersion: string | undefined = data.currentAnswerKeyPromptVersion;
   const answerKeyStatus: AnswerKeyStatus = answerKey?.status ?? data.assignment?.answerKeyStatus ?? "not_requested";
   const requestedMarks = data.assignment?.totalMarks ?? paper.totalMarks;
   const marksAudit: MarksAudit = data.marksAudit ?? computeClientMarksAudit(sections, requestedMarks);
@@ -329,6 +333,8 @@ async function fetchPaperResult(paper: Paper, signal: AbortSignal): Promise<Load
     createdAt: data.assignment?.createdAt ?? paper.createdAt,
     generationId: data.assignment?.generationId,
     answerKey,
+    previousAnswerKey,
+    currentAnswerKeyPromptVersion,
     answerKeyStatus,
     answerKeyCompletedCount: answerKey?.completedCount ?? data.assignment?.answerKeyCompletedCount,
     answerKeyTotalQuestions: answerKey?.totalQuestions ?? data.assignment?.answerKeyTotalQuestions,
@@ -764,7 +770,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
     const chosenMode = modeOverride ?? printMode;
     setPrintMode(chosenMode);
     if (openedPaper && openedResult) {
-      onPrintPaperChange({ ...openedResult, printMode: chosenMode });
+      onPrintPaperChange({ ...openedResult, answerKey: displayAnswerKey ?? null, printMode: chosenMode });
     }
     const dialog = dialogRef.current;
     if (!dialog) {
@@ -815,11 +821,36 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
   const openedResult = openedPaper ? loadedPapers[openedPaper._id] : undefined;
   const activeAnswerKeyStatus: AnswerKeyStatus = openedResult?.answerKeyStatus ?? openedPaper?.answerKeyStatus ?? "not_requested";
   const answerKeyInFlight = activeAnswerKeyStatus === "pending" || activeAnswerKeyStatus === "processing";
-  const hasAnswerKeySection = Boolean(openedResult?.answerKey) || activeAnswerKeyStatus !== "not_requested";
+  const hasAnswerKeySection = Boolean(openedResult?.answerKey) || Boolean(openedResult?.previousAnswerKey) || activeAnswerKeyStatus !== "not_requested";
+  // Keep the previous complete key readable and printable for the entire time
+  // a replacement is pending, processing, partial, or failed — switching only
+  // once the replacement reaches status === "completed".
+  const showingPreviousBackup = Boolean(
+    openedResult?.previousAnswerKey &&
+    openedResult?.answerKey?.status !== "completed",
+  );
+  const displayAnswerKey = showingPreviousBackup
+    ? openedResult!.previousAnswerKey!
+    : openedResult?.answerKey;
+  const detectedPromptMismatch =
+    !answerKeyInFlight &&
+    openedResult?.answerKey?.promptVersion &&
+    openedResult?.currentAnswerKeyPromptVersion &&
+    openedResult.answerKey.promptVersion !== openedResult.currentAnswerKeyPromptVersion
+      ? {
+          storedVersion: openedResult.answerKey.promptVersion,
+          currentVersion: openedResult.currentAnswerKeyPromptVersion,
+        }
+      : null;
+  const activePromptMismatch = promptMismatch ?? detectedPromptMismatch;
 
   useEffect(() => {
-    onPrintPaperChange(modalStatus === "ready" && openedResult ? { ...openedResult, printMode } : null);
-  }, [modalStatus, openedResult, printMode, onPrintPaperChange]);
+    onPrintPaperChange(
+      modalStatus === "ready" && openedResult
+        ? { ...openedResult, answerKey: displayAnswerKey ?? null, printMode }
+        : null,
+    );
+  }, [modalStatus, openedResult, displayAnswerKey, printMode, onPrintPaperChange]);
 
   useEffect(() => {
     if (!openedPaper || !answerKeyInFlight || modalStatus !== "ready") return;
@@ -982,7 +1013,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
                   </button>
                 )}
                 {modalStatus === "ready" && openedResult && (
-                  openedResult.answerKey && openedResult.answerKey.completedCount > 0 ? (
+                  displayAnswerKey && displayAnswerKey.completedCount > 0 ? (
                     <div className={styles.agedPrintGroup}>
                       <PrintModeDropdown value={printMode} onChange={setPrintMode} />
                       <button type="button" className={styles.agedBtn} onClick={() => handlePrint()} aria-label="Print selected document" title="Print">
@@ -1054,10 +1085,18 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
                 </div>
               )}
 
-              {promptMismatch && (
+              {modalStatus === "ready" && showingPreviousBackup && (
                 <div className={styles.agedNotice} role="status">
                   <p>
-                    This answer key was generated with prompt v{promptMismatch.storedVersion} (current: v{promptMismatch.currentVersion}). Regenerate to replace it with the latest format rules.
+                    Showing your previous complete answer key (v{openedResult?.previousAnswerKey?.promptVersion}) while replacement v{openedResult?.answerKey?.promptVersion} is {openedResult?.answerKey?.status} ({openedResult?.answerKey?.completedCount ?? 0}/{openedResult?.answerKey?.totalQuestions ?? 0} drafted). It will switch automatically once the replacement completes.
+                  </p>
+                </div>
+              )}
+
+              {activePromptMismatch && (
+                <div className={styles.agedNotice} role="status">
+                  <p>
+                    This answer key was generated with prompt v{activePromptMismatch.storedVersion} (current: v{activePromptMismatch.currentVersion}). Your existing key stays readable until regeneration finishes.
                   </p>
                   <button
                     type="button"
@@ -1065,7 +1104,8 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
                     disabled={answerKeyBusy}
                     onClick={() => void handleTriggerAnswerKey(true)}
                   >
-                    Regenerate answer key
+                    {answerKeyBusy ? <Loader2 size={13} className={styles.btnSpinner} aria-hidden="true" /> : null}
+                    <span>{answerKeyBusy ? "Starting…" : "Regenerate answer key"}</span>
                   </button>
                 </div>
               )}
@@ -1085,7 +1125,7 @@ function PaperFile({ signedIn, user, createHref, initialPapers, onPrintPaperChan
                     {modalView === "answer_key" ? (
                       <AnswerKeyRenderer
                         sections={openedResult.sections}
-                        answerKey={openedResult.answerKey}
+                        answerKey={displayAnswerKey}
                         variant="vintage"
                       />
                     ) : (

@@ -188,7 +188,12 @@ export class AssignmentService {
 
     // Read-only marks consistency audit: never silently rewrites archived marks.
     const marksAudit = calculateAssessmentMarks(result.content, assignment.totalMarks);
-    const responseData = { ...result, assignment, marksAudit };
+    const responseData = {
+      ...result,
+      assignment,
+      marksAudit,
+      currentAnswerKeyPromptVersion: ANSWER_KEY_PROMPT_VERSION,
+    };
 
     if (assignment.status === 'completed') {
       await redisClient.set(cacheKey, JSON.stringify(responseData), 'EX', 3600);

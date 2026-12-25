@@ -5,6 +5,7 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import type { Section } from '@/components/output/AssessmentRenderer';
 import type { AnswerKeyData, AnswerKeyItem, AnswerQuestionType } from '@/store/useAssessmentStore';
+import { normalizeDisplayText } from '@/lib/markdownText';
 
 interface AnswerKeyRendererProps {
   sections: Section[];
@@ -122,7 +123,7 @@ const AnswerKeyRenderer: React.FC<AnswerKeyRendererProps> = ({ sections, answerK
                         className={`text-[12px] md:text-[15px] leading-[1.6] ${inkClass} [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:list-disc [&>ul]:pl-5 [&>ul]:my-1.5 [&>ol]:list-decimal [&>ol]:pl-5 [&>ol]:my-1.5 [&>li]:mb-1.5`}
                       >
                         <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
-                          {entry.answer.replace(/\\n(?![a-zA-Z])/g, '\n').trim()}
+                          {normalizeDisplayText(entry.answer)}
                         </ReactMarkdown>
                       </div>
                       {entry.ambiguityFlag && entry.ambiguityNote && (
