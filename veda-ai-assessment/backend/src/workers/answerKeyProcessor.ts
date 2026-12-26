@@ -3,6 +3,7 @@ import type { AnswerKeyBatchUsage, AnswerKeyData, AnswerKeyItem } from '../model
 import type { AnswerKeyJobData } from '../queues/answerKeyQueue';
 import type { TokenUsageBreakdown } from '../utils/llmRouter';
 import { filterPendingQuestions } from '../utils/answerKeyBatcher';
+import { buildAcademicContext } from '../utils/academicContext';
 import {
   ANSWER_KEY_PROMPT_VERSION,
   answerKeyBatchSchema,
@@ -24,6 +25,8 @@ export interface AssignmentForAnswerKey {
   userId: string;
   generationId?: string;
   status: string;
+  instructions?: string;
+  fileData?: { type?: string; data?: string; mimeType?: string };
 }
 
 export interface AnswerKeyStore {
@@ -150,7 +153,11 @@ export function createAnswerKeyProcessor(deps: AnswerKeyProcessorDependencies) {
         await deps.store.markProcessing(assignmentId, questionPaperGenerationId, promptVersion);
       }
 
-      const prompt = buildAnswerKeyPrompt(pendingQuestions);
+      const academicContext =
+        job.data.academicContext ??
+        currentState.academicContext ??
+        buildAcademicContext({ instructions: assignment.instructions, fileData: assignment.fileData });
+      const prompt = buildAnswerKeyPrompt(pendingQuestions, academicContext);
       const { text, usage } = await deps.generate(
         [prompt],
         answerKeyBatchSchema,

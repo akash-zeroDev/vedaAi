@@ -164,11 +164,18 @@ test('Stage 1 processor rejects a newly generated paper with mismatched total ma
   assert.equal(saved.length, 0);
 });
 
-test('Integer Type vs Numerical Answer Type labels and final-value-only integer validation', () => {
-  const integerCls = classifyQuestion({ sectionTypeMetadata: 'Integer Type', questionText: 'Find current for 1.5 V across 0.5 ohm.' });
-  assert.equal(integerCls.questionType, 'numerical');
-  assert.equal(integerCls.integerOnly, true);
-  assert.equal(integerCls.canonicalTypeLabel, 'Integer Type');
+test('Integer Type accepts decimals/fractions while Integer-Only validates final integer value only', () => {
+  // General "Integer Type" accepts decimals & fractions without validationIssue
+  const generalIntType = classifyQuestion({ sectionTypeMetadata: 'Integer Type', questionText: 'Find current for 2.5 V across 2 ohm.' });
+  assert.equal(generalIntType.questionType, 'numerical');
+  assert.equal(generalIntType.integerOnly, false);
+  assert.equal(generalIntType.canonicalTypeLabel, 'Integer Type');
+
+  // Explicit "Integer-Only" requires integer final value
+  const strictIntCls = classifyQuestion({ sectionTypeMetadata: 'Integer-Only', questionText: 'Find current for 1.5 V across 0.5 ohm.' });
+  assert.equal(strictIntCls.questionType, 'numerical');
+  assert.equal(strictIntCls.integerOnly, true);
+  assert.equal(strictIntCls.canonicalTypeLabel, 'Integer-Only');
 
   const numericalCls = classifyQuestion({ sectionTypeMetadata: 'Numerical Answer Type', questionText: 'Find current.' });
   assert.equal(numericalCls.questionType, 'numerical');
@@ -181,7 +188,7 @@ test('Integer Type vs Numerical Answer Type labels and final-value-only integer 
   assert.equal(isIntegerNumericAnswer('3/2'), false);
   assert.equal(isIntegerNumericAnswer('4/2'), true);
 
-  const intQuestion = {
+  const strictQuestion = {
     questionId: 'S1-Q1',
     globalNumber: 1,
     sectionIndex: 0,
@@ -189,16 +196,16 @@ test('Integer Type vs Numerical Answer Type labels and final-value-only integer 
     questionType: 'numerical',
     classificationSource: 'metadata',
     integerOnly: true,
-    canonicalTypeLabel: 'Integer Type',
+    canonicalTypeLabel: 'Integer-Only',
     marks: 1,
     questionText: 'For $V = 2.5$ V and $R = 2$ ohm, find $I$.',
   };
 
-  // Exact fractional answer is NOT rounded — flagged with validationIssue
+  // Exact fractional answer is NOT rounded — flagged with validationIssue on Integer-Only
   const fractionalResp = JSON.stringify({
     answers: [{ questionId: 'S1-Q1', format: 'steps', finalNumericValue: '1.25', answer: '$I = V/R = 2.5/2 = 1.25$ A' }],
   });
-  const flagged = parseAndValidateAnswerBatch(fractionalResp, [intQuestion]);
+  const flagged = parseAndValidateAnswerBatch(fractionalResp, [strictQuestion]);
   assert.equal(flagged['S1-Q1'].finalNumericValue, '1.25');
   assert.match(flagged['S1-Q1'].validationIssue, /not an integer/i);
 
@@ -206,18 +213,18 @@ test('Integer Type vs Numerical Answer Type labels and final-value-only integer 
   const intResp = JSON.stringify({
     answers: [{ questionId: 'S1-Q1', format: 'steps', finalNumericValue: '3', answer: '$I = 3$ A' }],
   });
-  const clean = parseAndValidateAnswerBatch(intResp, [intQuestion]);
+  const clean = parseAndValidateAnswerBatch(intResp, [strictQuestion]);
   assert.equal(clean['S1-Q1'].validationIssue, undefined);
 
-  // Ordinary Numerical Answer Type accepts 1.25 without issue
-  const ordinaryQ = { ...intQuestion, integerOnly: false, canonicalTypeLabel: 'Numerical Answer Type' };
-  const ordinary = parseAndValidateAnswerBatch(fractionalResp, [ordinaryQ]);
-  assert.equal(ordinary['S1-Q1'].validationIssue, undefined);
-  assert.equal(ordinary['S1-Q1'].canonicalTypeLabel, 'Numerical Answer Type');
+  // General "Integer Type" accepts 1.25 without validationIssue
+  const generalIntQ = { ...strictQuestion, integerOnly: false, canonicalTypeLabel: 'Integer Type' };
+  const generalRes = parseAndValidateAnswerBatch(fractionalResp, [generalIntQ]);
+  assert.equal(generalRes['S1-Q1'].validationIssue, undefined);
+  assert.equal(generalRes['S1-Q1'].canonicalTypeLabel, 'Integer Type');
 });
 
-test('answer-key prompt v1.1.0 enforces scientific consistency, ambiguity flagging, and distinct derivation steps', () => {
-  assert.equal(ANSWER_KEY_PROMPT_VERSION, '1.1.0');
+test('answer-key prompt v1.2.0 enforces scientific consistency, ambiguity flagging, and distinct derivation steps', () => {
+  assert.equal(ANSWER_KEY_PROMPT_VERSION, '1.2.0');
   const paper = refineAndTagAssessment({
     sections: [
       { sectionTitle: 'Section A', instructions: '', questions: [{ questionText: 'Which affect drift speed?', difficulty: 'Medium', marks: 1, options: ['E', 'tau', 'A', 'color'] }] },
@@ -531,4 +538,139 @@ test('non-destructive v1.0.0 -> v1.1.0 regeneration preserves previousAnswerKey 
   assert.equal(restored.items['S1-Q1'].answer, 'Usable v1 answer');
   // Backup stays preserved until a replacement completes successfully.
   assert.equal(dbDoc.previousAnswerKey.promptVersion, '1.0.0');
+});
+
+test('academic context extracts Class 12 / NCERT / CBSE without inferring chapter from title and flows to prompt & outOfScopeFlag', () => {
+  const { buildAcademicContext } = require('../src/utils/academicContext');
+  const { createAnswerKeyProcessor } = require('../src/workers/answerKeyProcessor');
+
+  const ctx = buildAcademicContext({
+    instructions: 'Class 12, NCERT, CBSE focused.',
+    fileData: null,
+  });
+
+  assert.equal(ctx.classLevel, 'Class 12');
+  assert.equal(ctx.boardOrCurriculum, 'CBSE');
+  assert.equal(ctx.textbookOrSource, 'NCERT');
+  assert.equal(ctx.chaptersOrTopics, undefined);
+  assert.equal(ctx.academicSession, undefined);
+
+  const q = {
+    questionId: 'S1-Q1',
+    globalNumber: 1,
+    sectionIndex: 0,
+    questionIndex: 0,
+    questionType: 'short',
+    classificationSource: 'metadata',
+    canonicalTypeLabel: 'Short Answer',
+    marks: 3,
+    questionText: 'State and apply the uniqueness theorem for Poisson equation.',
+  };
+
+  const prompt = buildAnswerKeyPrompt([q], ctx);
+  assert.match(prompt, /Class \/ Grade: Class 12/);
+  assert.match(prompt, /Board \/ Curriculum: CBSE/);
+  assert.match(prompt, /Prescribed Textbook \/ Source: NCERT/);
+  assert.match(prompt, /Saved User Instructions: Class 12, NCERT, CBSE focused\./);
+  assert.match(prompt, /do not claim verified current-year syllabus compliance/i);
+  assert.match(prompt, /outOfScopeFlag/);
+  assert.match(prompt, /wavefront surfaces/i);
+
+  const parsed = parseAndValidateAnswerBatch(
+    JSON.stringify({
+      answers: [{
+        questionId: 'S1-Q1',
+        format: 'paragraph',
+        outOfScopeFlag: true,
+        outOfScopeNote: 'Formal PDE uniqueness theorems are outside standard Class 12 NCERT CBSE Physics.',
+        answer: 'In Class 12 NCERT, electrostatic potential uniqueness is treated conceptually via Gauss law and boundary values rather than formal PDE proofs.',
+      }],
+    }),
+    [q],
+  );
+  assert.equal(parsed['S1-Q1'].outOfScopeFlag, true);
+  assert.match(parsed['S1-Q1'].outOfScopeNote, /Class 12 NCERT/);
+
+  // Verify processor forwards saved academicContext even if job.data.academicContext is absent (retry/legacy job)
+  let capturedPrompt = '';
+  const proc = createAnswerKeyProcessor({
+    store: {
+      loadAssignment: async () => ({
+        _id: 'a1',
+        userId: 'u1',
+        generationId: 'g1',
+        status: 'completed',
+        instructions: 'Class 12, NCERT, CBSE focused.',
+      }),
+      loadAnswerKey: async () => ({
+        status: 'pending',
+        questionPaperGenerationId: 'g1',
+        promptVersion: ANSWER_KEY_PROMPT_VERSION,
+        totalQuestions: 1,
+        completedCount: 0,
+        totalBatches: 1,
+        completedBatches: [],
+        failedBatches: [],
+        failedQuestionIds: [],
+        tokenUsage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, usageAvailable: false },
+        batchUsage: {},
+        items: {},
+        updatedAt: new Date(),
+      }),
+      markProcessing: async () => {},
+      saveBatchAnswers: async ({ items }) => ({
+        status: 'completed',
+        questionPaperGenerationId: 'g1',
+        promptVersion: ANSWER_KEY_PROMPT_VERSION,
+        totalQuestions: 1,
+        completedCount: 1,
+        totalBatches: 1,
+        completedBatches: ['b1'],
+        failedBatches: [],
+        failedQuestionIds: [],
+        tokenUsage: { inputTokens: 50, outputTokens: 40, totalTokens: 90, usageAvailable: true },
+        batchUsage: {},
+        items,
+        updatedAt: new Date(),
+      }),
+      markBatchFailed: async () => null,
+    },
+    generate: async ([sentPrompt]) => {
+      capturedPrompt = sentPrompt;
+      return {
+        text: JSON.stringify({
+          answers: [{ questionId: 'S1-Q1', format: 'paragraph', answer: 'School-level explanation.' }],
+        }),
+        tokenUsage: 90,
+        usage: { inputTokens: 50, outputTokens: 40, totalTokens: 90, available: true },
+      };
+    },
+    invalidate: async () => {},
+    emit: () => {},
+    log: () => {},
+  });
+
+  return proc({
+    id: 'j-retry',
+    attemptsMade: 1,
+    opts: { attempts: 3 },
+    data: {
+      assignmentId: 'a1',
+      questionPaperGenerationId: 'g1',
+      promptVersion: ANSWER_KEY_PROMPT_VERSION,
+      batch: {
+        batchId: 'b1',
+        bucket: 'theory',
+        totalMarks: 3,
+        estimatedInputTokens: 100,
+        estimatedOutputTokens: 250,
+        maxOutputTokens: 2048,
+        questions: [q],
+      },
+    },
+  }).then(() => {
+    assert.match(capturedPrompt, /Class \/ Grade: Class 12/);
+    assert.match(capturedPrompt, /Board \/ Curriculum: CBSE/);
+    assert.match(capturedPrompt, /Prescribed Textbook \/ Source: NCERT/);
+  });
 });

@@ -8,6 +8,7 @@ import { initializeAnswerKey } from '../workers/answerKeyPersistence';
 import { userFacingFailureMessage } from '../utils/assessmentRetry';
 import { classifyAndBatchQuestions, filterPendingBatches } from '../utils/answerKeyBatcher';
 import { ANSWER_KEY_PROMPT_VERSION } from '../utils/answerKeyPromptBuilder';
+import { buildAcademicContext } from '../utils/academicContext';
 import { needsQuestionIds, refineAndTagAssessment } from '../utils/questionRefiner';
 import { calculateAssessmentMarks } from '../utils/marks';
 import type { AssessmentResult } from '../utils/promptBuilder';
@@ -77,10 +78,15 @@ export class AssignmentService {
           const batches = classifyAndBatchQuestions(taggedContent, payload.questionTypes);
           const totalQuestions = batches.reduce((sum, b) => sum + b.questions.length, 0);
           if (totalQuestions > 0 && batches.length > 0) {
+            const academicContext = buildAcademicContext({
+              instructions: payload.instructions,
+              fileData,
+            });
             await initializeAnswerKey({
               assignmentId: assignmentIdStr,
               questionPaperGenerationId: generationId,
               promptVersion: ANSWER_KEY_PROMPT_VERSION,
+              academicContext,
               totalQuestions,
               totalBatches: batches.length,
             });
@@ -89,6 +95,7 @@ export class AssignmentService {
                 assignmentId: assignmentIdStr,
                 questionPaperGenerationId: generationId,
                 promptVersion: ANSWER_KEY_PROMPT_VERSION,
+                academicContext,
                 batch,
               })),
             );
@@ -346,10 +353,16 @@ export class AssignmentService {
       await redisClient.set(byokKey(id, assignment.generationId), fallbackApiKey, 'EX', 900);
     }
 
+    const academicContext = buildAcademicContext({
+      instructions: assignment.instructions,
+      fileData: assignment.fileData,
+    });
+
     await initializeAnswerKey({
       assignmentId: id,
       questionPaperGenerationId: paperGenId,
       promptVersion: ANSWER_KEY_PROMPT_VERSION,
+      academicContext,
       totalQuestions,
       totalBatches: allBatches.length,
       forceReset: Boolean(options?.forceRegenerate || isIncompatibleVersion),
@@ -360,6 +373,7 @@ export class AssignmentService {
         assignmentId: id,
         questionPaperGenerationId: paperGenId,
         promptVersion: ANSWER_KEY_PROMPT_VERSION,
+        academicContext,
         batch,
       })),
       { dedupeSuffix: crypto.randomUUID().slice(0, 8) },

@@ -2,11 +2,13 @@ import { Queue } from 'bullmq';
 import redisClient from '../config/redis';
 import { ASSESSMENT_JOB_OPTIONS } from '../utils/assessmentRetry';
 import type { AnswerKeyBatch } from '../utils/answerKeyBatcher';
+import type { AcademicContext } from '../utils/academicContext';
 
 export interface AnswerKeyJobData {
   assignmentId: string;
   questionPaperGenerationId: string;
   promptVersion: string;
+  academicContext?: AcademicContext;
   batch: AnswerKeyBatch;
 }
 

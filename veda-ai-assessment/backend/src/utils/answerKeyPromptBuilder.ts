@@ -1,10 +1,11 @@
 import { SchemaType } from '@google/generative-ai';
 import type { AnswerKeyItem } from '../models/Result';
 import type { ClassifiedQuestion } from './answerKeyBatcher';
+import { formatAcademicContextBlock, type AcademicContext } from './academicContext';
 import { isIntegerNumericAnswer } from './marks';
 import { hasCorruptedLatexControlChars } from './questionRefiner';
 
-export const ANSWER_KEY_PROMPT_VERSION = '1.1.0';
+export const ANSWER_KEY_PROMPT_VERSION = '1.2.0';
 
 export const answerKeyBatchSchema = {
   type: SchemaType.OBJECT,
@@ -23,6 +24,8 @@ export const answerKeyBatchSchema = {
           finalNumericValue: { type: SchemaType.STRING },
           ambiguityFlag: { type: SchemaType.BOOLEAN },
           ambiguityNote: { type: SchemaType.STRING },
+          outOfScopeFlag: { type: SchemaType.BOOLEAN },
+          outOfScopeNote: { type: SchemaType.STRING },
           answer: { type: SchemaType.STRING },
         },
         required: ['questionId', 'format', 'answer'],
@@ -34,7 +37,8 @@ export const answerKeyBatchSchema = {
 
 const VALID_FORMATS = new Set(['direct', 'points', 'paragraph', 'steps']);
 
-export function buildAnswerKeyPrompt(questions: ClassifiedQuestion[]): string {
+export function buildAnswerKeyPrompt(questions: ClassifiedQuestion[], academicContext?: AcademicContext): string {
+  const contextBlock = formatAcademicContextBlock(academicContext);
   const serialized = questions.map(q => ({
     questionId: q.questionId,
     globalNumber: q.globalNumber,
@@ -50,14 +54,24 @@ export function buildAnswerKeyPrompt(questions: ClassifiedQuestion[]): string {
   }));
 
   return `You are an expert teacher and examiner writing an authoritative answer key for Graphite.
-Generate answers ONLY for the questions listed below, strictly following the question type format, marks-based depth guide, scientific accuracy rules, and JSON-safe LaTeX rules.
+Generate answers ONLY for the questions listed below, strictly following the saved academic context, question type format, marks-based depth guide, scientific accuracy rules, and JSON-safe LaTeX rules.
+
+${contextBlock}
+
+ACADEMIC LEVEL, SYLLABUS & SCOPE RULES:
+1. Stay appropriate to the specified class/grade, board/curriculum, and normal prerequisite knowledge. Prefer prescribed textbook concepts, terminology, notation, and methods (e.g., NCERT/CBSE conventions when specified).
+2. Keep explanation difficulty within that academic level. Do NOT rely on unexplained advanced theorems or college-level methods outside the specified scope.
+3. If an existing question genuinely requires material or theorems outside the specified academic scope (e.g., invoking higher-level uniqueness theorems without school-level justification), set "outOfScopeFlag": true and explain the scope mismatch in "outOfScopeNote" instead of inventing an incorrect simplified justification.
+4. Use the specified academic session and source when provided. Never claim verified current-year syllabus compliance if session or source information is missing.
+5. Preserve scientific accuracy and necessary assumptions when simplifying explanations. For wave-optics / Huygens' principle explanations, clearly distinguish wavefront surfaces/diagram traces from incident rays, refracted rays, and the interface normal.
+6. Use the exact numerical constants supplied in the question and follow any requested rounding (e.g., if supplied values yield ~2.93 pm and the question asks to round to the nearest pm, show the exact working leading to 2.93 pm -> 3 pm so working agrees with supplied values).
 
 ANSWER FORMAT & LENGTH BY QUESTION TYPE (treat line counts as guidance, not rigid clipping — cover every requested subpart):
 - mcq: Return correctOptionNumbers (1-indexed integer array matching optionNumber) + 1–2 short sentences in "answer". For "single_correct", return exactly 1 option number. For "multiple_correct", return all correct option numbers.
 - very_short: A word, phrase, or brief explanation of approximately 1–2 lines, depending on the question. (format: "direct")
 - short: Approximately 3–4 concise lines, adjusted to the marks and required subparts. (format: "points" or "paragraph")
 - long: Approximately 7–8 useful lines, organized into points or paragraphs as requested. (format: "points" or "paragraph")
-- numerical: Formula used -> brief substitution/calculation -> clearly identified final answer with units where applicable. Avoid unnecessary narration or repeated variable definitions for low-mark (e.g. 1-mark) numericals. Also return "finalNumericValue" (exact unrounded numeric string, e.g. "1.25" or "3", without units). (format: "steps")
+- numerical: Formula used -> brief substitution/calculation -> clearly identified final answer with units where applicable. Avoid unnecessary narration or repeated variable definitions for low-mark (e.g. 1-mark) numericals. Also return "finalNumericValue" (exact unrounded or requested-rounding numeric string, e.g. "1.25" or "3", without units). Note: "Integer Type" is a general numerical category accepting decimals and fractions unless "integerOnly" is true. (format: "steps")
 - derivation: Distinct, ordered mathematical steps formatted as a Markdown numbered list (1., 2., 3., ... each step on its own line), necessary symbol definitions, and a clear final result. (format: "steps")
 
 MARKS-BASED DEPTH GUIDELINES:
@@ -68,25 +82,25 @@ MARKS-BASED DEPTH GUIDELINES:
 - 5 marks: Complete answer with relevant points and explanation
 
 SCIENTIFIC ACCURACY, CONDITIONS & AMBIGUITY RULES:
-1. Respect the exact conditions stated in the question. Keep assumptions consistent throughout the entire explanation.
-2. Justify selected options without contradicting governing equations. Example: at fixed current $I$ and carrier density $n$, $v_d = I/(neA)$ depends inversely on cross-sectional area $A$ (never claim $A$ has no effect); under constant potential difference $V$ and unchanged length $L$, $E = V/L$ remains constant (never attribute reduced drift speed to a "lower electric field").
-3. If a question has insufficient information, missing controlled conditions, or ambiguous wording (e.g., asking which parameters affect a quantity without specifying whether $I$ or $V$ is held constant), set "ambiguityFlag": true and explain the ambiguity and the assumption used in "ambiguityNote". Do not fabricate missing conditions silently.
-4. For integer-only numerical questions ("integerOnly": true), NEVER round a mathematically correct fractional value just to force an integer — report the true exact value in both "answer" and "finalNumericValue".
+7. Respect the exact conditions stated in the question. Keep assumptions consistent throughout the entire explanation.
+8. Justify selected options without contradicting governing equations. Example: at fixed current $I$ and carrier density $n$, $v_d = I/(neA)$ depends inversely on cross-sectional area $A$ (never claim $A$ has no effect); under constant potential difference $V$ and unchanged length $L$, $E = V/L$ remains constant (never attribute reduced drift speed to a "lower electric field").
+9. If a question has insufficient information, missing controlled conditions, or ambiguous wording, set "ambiguityFlag": true and explain the ambiguity and the assumption used in "ambiguityNote". Do not fabricate missing conditions silently.
+10. For explicitly integer-only numerical questions ("integerOnly": true), NEVER round a mathematically correct fractional value just to force an integer — report the true exact value in both "answer" and "finalNumericValue".
 
 STYLE & JSON-SAFE LATEX RULES:
-5. Never unnecessarily expand a short answer or shorten a long theoretical answer just to save tokens. Match answer depth to allocated marks and cover every requested subpart.
-6. Use Markdown bullet/numbered points when asked to list, explain features, advantages, etc., and paragraphs for descriptive explanations.
-7. JSON-SAFE LATEX ESCAPING: Your response is parsed via JSON.parse(). Inside every JSON string value, escape EVERY LaTeX backslash as a DOUBLE backslash (e.g., "\\\\frac{a}{b}", "\\\\tau", "\\\\rho", "\\\\times", "\\\\sqrt{x}", "\\\\nu", "\\\\vec{E}") so after JSON decoding it is valid single-backslash LaTeX.
+11. Never unnecessarily expand a short answer or shorten a long theoretical answer just to save tokens. Match answer depth to allocated marks and cover every requested subpart.
+12. Use Markdown bullet/numbered points when asked to list, explain features, advantages, etc., and paragraphs for descriptive explanations.
+13. JSON-SAFE LATEX ESCAPING: Your response is parsed via JSON.parse(). Inside every JSON string value, escape EVERY LaTeX backslash as a DOUBLE backslash (e.g., "\\\\frac{a}{b}", "\\\\tau", "\\\\rho", "\\\\times", "\\\\sqrt{x}", "\\\\nu", "\\\\vec{E}") so after JSON decoding it is valid single-backslash LaTeX.
    - WRONG in JSON: "$\\tau$", "$\\rho$", "$\\frac{a}{b}$", "$\\times$"
    - CORRECT in JSON: "$\\\\tau$", "$\\\\rho$", "$\\\\frac{a}{b}$", "$\\\\times$"
-8. Wrap inline math in $...$ and block equations in $$...$$. Always keep normal spaces between prose words and surrounding math delimiters (e.g., "length $L$ and area $A$").
-9. Show units in numerical final answers as plain prose text immediately after math closes — NEVER use \\\\text{} for units inside $...$ (CORRECT: "$v = 12$ m/s", WRONG: "$v = 12\\\\text{ m/s}$").
-10. Never fabricate numerical values or intermediate steps.
-11. For MCQs, ALWAYS return the correct 1-indexed option number(s) in "correctOptionNumbers", not just option text.
-12. Preserve original question numbering and option mapping.
+14. Wrap inline math in $...$ and block equations in $$...$$. Always keep normal spaces between prose words and surrounding math delimiters (e.g., "length $L$ and area $A$").
+15. Show units in numerical final answers as plain prose text immediately after math closes — NEVER use \\\\text{} for units inside $...$ (CORRECT: "$v = 12$ m/s", WRONG: "$v = 12\\\\text{ m/s}$").
+16. Never fabricate numerical values or intermediate steps.
+17. For MCQs, ALWAYS return the correct 1-indexed option number(s) in "correctOptionNumbers", not just option text.
+18. Preserve original question numbering and option mapping.
 
 OUTPUT CONTRACT:
-- Return ONLY a valid JSON object matching: { "answers": [ { "questionId": "...", "format": "direct|points|paragraph|steps", "correctOptionNumbers": [1], "finalNumericValue": "1.25", "ambiguityFlag": false, "ambiguityNote": "", "answer": "..." } ] }
+- Return ONLY a valid JSON object matching: { "answers": [ { "questionId": "...", "format": "direct|points|paragraph|steps", "correctOptionNumbers": [1], "finalNumericValue": "1.25", "ambiguityFlag": false, "ambiguityNote": "", "outOfScopeFlag": false, "outOfScopeNote": "", "answer": "..." } ] }
 - Include EXACTLY one entry for every questionId in the input, preserving each questionId verbatim.
 - Omit "correctOptionNumbers" for non-MCQ questions. Omit "finalNumericValue" for non-numerical questions.
 
@@ -203,6 +217,11 @@ export function parseAndValidateAnswerBatch(
       typeof row.ambiguityNote === 'string' && row.ambiguityNote.trim()
         ? row.ambiguityNote.trim()
         : undefined;
+    const outOfScopeFlag = Boolean(row.outOfScopeFlag === true);
+    const outOfScopeNote =
+      typeof row.outOfScopeNote === 'string' && row.outOfScopeNote.trim()
+        ? row.outOfScopeNote.trim()
+        : undefined;
 
     validated[q.questionId] = {
       questionId: q.questionId,
@@ -220,6 +239,8 @@ export function parseAndValidateAnswerBatch(
       ...(finalNumericValue ? { finalNumericValue } : {}),
       ...(ambiguityFlag ? { ambiguityFlag } : {}),
       ...(ambiguityNote ? { ambiguityNote } : {}),
+      ...(outOfScopeFlag ? { outOfScopeFlag } : {}),
+      ...(outOfScopeNote ? { outOfScopeNote } : {}),
       ...(validationIssue ? { validationIssue } : {}),
       answer: row.answer.trim(),
       status: 'completed',

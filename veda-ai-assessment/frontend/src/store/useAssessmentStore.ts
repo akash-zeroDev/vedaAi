@@ -32,6 +32,8 @@ export interface AnswerKeyItem {
   finalNumericValue?: string;
   ambiguityFlag?: boolean;
   ambiguityNote?: string;
+  outOfScopeFlag?: boolean;
+  outOfScopeNote?: string;
   validationIssue?: string;
   answer: string;
   status: 'completed' | 'failed';

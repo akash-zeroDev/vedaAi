@@ -1,5 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import type { AnswerKeyStatus, TokenUsageSummary } from './Assignment';
+import type { AcademicContext } from '../utils/academicContext';
 
 export type AnswerQuestionType = 'mcq' | 'very_short' | 'short' | 'long' | 'numerical' | 'derivation';
 export type ClassificationSource = 'metadata' | 'options' | 'heuristic' | 'default';
@@ -20,6 +21,8 @@ export interface AnswerKeyItem {
   finalNumericValue?: string;
   ambiguityFlag?: boolean;
   ambiguityNote?: string;
+  outOfScopeFlag?: boolean;
+  outOfScopeNote?: string;
   validationIssue?: string;
   answer: string;
   status: 'completed' | 'failed';
@@ -42,6 +45,7 @@ export interface AnswerKeyData {
   status: Exclude<AnswerKeyStatus, 'not_requested'>;
   questionPaperGenerationId: string;
   promptVersion: string;
+  academicContext?: AcademicContext;
   totalQuestions: number;
   completedCount: number;
   totalBatches: number;

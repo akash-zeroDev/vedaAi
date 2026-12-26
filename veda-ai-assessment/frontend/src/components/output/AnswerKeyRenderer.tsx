@@ -106,6 +106,11 @@ const AnswerKeyRenderer: React.FC<AnswerKeyRendererProps> = ({ sections, answerK
                           Ambiguous
                         </span>
                       )}
+                      {isCompleted && entry.outOfScopeFlag && (
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] md:text-[11px] font-semibold ${isVintage ? 'bg-[#eed0c2]/90 text-[#6b261b] border border-[#9b3d2e]/45' : 'bg-orange-50 text-orange-800 border border-orange-200'}`}>
+                          Scope mismatch
+                        </span>
+                      )}
                       {isCompleted && entry.validationIssue && (
                         <span className={`rounded-full px-2 py-0.5 text-[10px] md:text-[11px] font-semibold ${isVintage ? 'bg-[#eed0c2]/90 text-[#6b261b] border border-[#9b3d2e]/45' : 'bg-red-50 text-red-800 border border-red-200'}`}>
                           Check type
@@ -129,6 +134,11 @@ const AnswerKeyRenderer: React.FC<AnswerKeyRendererProps> = ({ sections, answerK
                       {entry.ambiguityFlag && entry.ambiguityNote && (
                         <p className={`text-[11px] md:text-[13px] px-2.5 py-1.5 border-l-2 ${isVintage ? 'border-[#a17b32] bg-[#efe0b2]/45 text-[#5d4214]' : 'border-amber-500 bg-amber-50 text-amber-900'}`}>
                           <strong>Note on ambiguity:</strong> {entry.ambiguityNote}
+                        </p>
+                      )}
+                      {entry.outOfScopeFlag && entry.outOfScopeNote && (
+                        <p className={`text-[11px] md:text-[13px] px-2.5 py-1.5 border-l-2 ${isVintage ? 'border-[#96251d] bg-[#eed0c2]/45 text-[#6b261b]' : 'border-orange-500 bg-orange-50 text-orange-900'}`}>
+                          <strong>Scope notice:</strong> {entry.outOfScopeNote}
                         </p>
                       )}
                       {entry.validationIssue && (

@@ -105,7 +105,7 @@ export async function getUserAssignmentResult(userId: string, id: string) {
         isMismatch: Math.abs(difference) > 1e-6,
         difference,
       },
-      currentAnswerKeyPromptVersion: '1.1.0',
+      currentAnswerKeyPromptVersion: '1.2.0',
     },
   };
 }

@@ -11,6 +11,7 @@ import { assignmentRoom } from '../utils/assignmentAccess';
 import { byokKey } from '../services/assignment.service';
 import { classifyAndBatchQuestions } from '../utils/answerKeyBatcher';
 import { ANSWER_KEY_PROMPT_VERSION } from '../utils/answerKeyPromptBuilder';
+import { buildAcademicContext } from '../utils/academicContext';
 import { initializeAnswerKey } from './answerKeyPersistence';
 import { createAssessmentProcessor, handleAssessmentFailure, reconcileFailedBatch, type ProcessorDependencies } from './assessmentProcessor';
 
@@ -79,10 +80,16 @@ const dependencies: ProcessorDependencies = {
     const totalQuestions = batches.reduce((sum, batch) => sum + batch.questions.length, 0);
     if (totalQuestions === 0 || batches.length === 0) return;
 
+    const academicContext = buildAcademicContext({
+      instructions: assignment.instructions ?? job.data.payload.instructions,
+      fileData: assignment.fileData ?? job.data.payload.fileData,
+    });
+
     await initializeAnswerKey({
       assignmentId: job.data.assignmentId,
       questionPaperGenerationId: generationId,
       promptVersion: ANSWER_KEY_PROMPT_VERSION,
+      academicContext,
       totalQuestions,
       totalBatches: batches.length,
     });
@@ -91,6 +98,7 @@ const dependencies: ProcessorDependencies = {
         assignmentId: job.data.assignmentId,
         questionPaperGenerationId: generationId,
         promptVersion: ANSWER_KEY_PROMPT_VERSION,
+        academicContext,
         batch,
       })),
     );

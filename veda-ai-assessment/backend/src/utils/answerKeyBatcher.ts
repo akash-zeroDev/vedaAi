@@ -101,8 +101,11 @@ function matchExplicitType(rawType?: string): Omit<ClassificationResult, 'classi
   if (/derivation|proof/i.test(normalized)) {
     return { questionType: 'derivation', canonicalTypeLabel: 'Derivation' };
   }
+  if (/integer[\s-]*only|exact\s+integer|nearest\s+integer/i.test(normalized)) {
+    return { questionType: 'numerical', integerOnly: true, canonicalTypeLabel: 'Integer-Only' };
+  }
   if (/\binteger\b/i.test(normalized)) {
-    return { questionType: 'numerical', integerOnly: true, canonicalTypeLabel: 'Integer Type' };
+    return { questionType: 'numerical', integerOnly: false, canonicalTypeLabel: 'Integer Type' };
   }
   if (/numerical|numeric|problem/i.test(normalized)) {
     return { questionType: 'numerical', integerOnly: false, canonicalTypeLabel: 'Numerical Answer Type' };

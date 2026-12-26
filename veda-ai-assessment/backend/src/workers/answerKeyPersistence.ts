@@ -1,5 +1,6 @@
 import Assignment, { type AnswerKeyStatus, type TokenUsageSummary } from '../models/Assignment';
 import Result, { type AnswerKeyBatchUsage, type AnswerKeyData, type AnswerKeyItem } from '../models/Result';
+import type { AcademicContext } from '../utils/academicContext';
 import { generationFilter } from './assessmentPersistence';
 import type { AnswerKeyStore, AssignmentForAnswerKey } from './answerKeyProcessor';
 
@@ -46,11 +47,12 @@ export async function initializeAnswerKey(params: {
   assignmentId: string;
   questionPaperGenerationId: string;
   promptVersion: string;
+  academicContext?: AcademicContext;
   totalQuestions: number;
   totalBatches: number;
   forceReset?: boolean;
 }): Promise<AnswerKeyData> {
-  const { assignmentId, questionPaperGenerationId, promptVersion, totalQuestions, totalBatches, forceReset } = params;
+  const { assignmentId, questionPaperGenerationId, promptVersion, academicContext, totalQuestions, totalBatches, forceReset } = params;
   const filter = { assignmentId, ...paperGenerationFilter(questionPaperGenerationId) };
   const existing = await Result.findOne(filter).lean<{ answerKey?: AnswerKeyData; previousAnswerKey?: AnswerKeyData } | null>();
 
@@ -69,6 +71,7 @@ export async function initializeAnswerKey(params: {
     await Result.updateOne(filter, {
       $set: {
         'answerKey.status': nextStatus,
+        ...(academicContext ? { 'answerKey.academicContext': academicContext } : {}),
         'answerKey.totalQuestions': totalQuestions,
         'answerKey.completedCount': completedCount,
         'answerKey.totalBatches': nextTotalBatches,
@@ -101,6 +104,7 @@ export async function initializeAnswerKey(params: {
     status: 'pending',
     questionPaperGenerationId,
     promptVersion,
+    ...(academicContext ? { academicContext } : {}),
     totalQuestions,
     completedCount: 0,
     totalBatches,

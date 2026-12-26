@@ -11,6 +11,8 @@ export interface AssignmentState {
   status: AssignmentStatus;
   generationId?: string;
   includeAnswerKey?: boolean;
+  instructions?: string;
+  fileData?: { type: string; data: string; mimeType?: string };
   questionTypes?: Array<string | { type: string; count: number; marks: number }>;
 }
 export interface StoredResult {
