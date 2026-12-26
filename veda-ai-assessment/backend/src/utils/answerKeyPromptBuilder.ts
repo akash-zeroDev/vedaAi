@@ -71,7 +71,7 @@ ANSWER FORMAT & LENGTH BY QUESTION TYPE (treat line counts as guidance, not rigi
 - very_short: A word, phrase, or brief explanation of approximately 1–2 lines, depending on the question. (format: "direct")
 - short: Approximately 3–4 concise lines, adjusted to the marks and required subparts. (format: "points" or "paragraph")
 - long: Approximately 7–8 useful lines, organized into points or paragraphs as requested. (format: "points" or "paragraph")
-- numerical: Formula used -> brief substitution/calculation -> clearly identified final answer with units where applicable. Avoid unnecessary narration or repeated variable definitions for low-mark (e.g. 1-mark) numericals. Also return "finalNumericValue" (exact unrounded or requested-rounding numeric string, e.g. "1.25" or "3", without units). Note: "Integer Type" is a general numerical category accepting decimals and fractions unless "integerOnly" is true. (format: "steps")
+- numerical: Formula used -> brief substitution/calculation -> clearly identified final answer with units where applicable. Avoid unnecessary narration or repeated variable definitions for low-mark (e.g. 1-mark) numericals. Also return "finalNumericValue" (exact unrounded or requested-rounding numeric string, e.g. "1.25" or "3", without units). Note: "Numerical Value Type" / "Integer Type" is a general numerical category accepting decimals and fractions unless "integerOnly" is true. (format: "steps")
 - derivation: Distinct, ordered mathematical steps formatted as a Markdown numbered list (1., 2., 3., ... each step on its own line), necessary symbol definitions, and a clear final result. (format: "steps")
 
 MARKS-BASED DEPTH GUIDELINES:
@@ -208,7 +208,7 @@ export function parseAndValidateAnswerBatch(
     if (q.questionType === 'numerical' && q.integerOnly && finalNumericValue) {
       const isInt = isIntegerNumericAnswer(finalNumericValue);
       if (isInt === false) {
-        validationIssue = `Final answer (${finalNumericValue}) is not an integer, which conflicts with the Integer Type label. The exact unrounded value has been preserved.`;
+        validationIssue = `Final answer (${finalNumericValue}) is not an integer, which conflicts with the Integer-Only label. The exact unrounded value has been preserved.`;
       }
     }
 

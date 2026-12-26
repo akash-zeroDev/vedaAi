@@ -12,7 +12,7 @@ interface UploadMaterialFormProps {
 const PREDEFINED_OPTIONS = [
   'Single Correct',
   'Multiple Correct',
-  'Integer Type'
+  'Numerical Value Type'
 ];
 const UploadMaterialForm: React.FC<UploadMaterialFormProps> = ({ onSubmit }) => {
   const store = useAssessmentStore();

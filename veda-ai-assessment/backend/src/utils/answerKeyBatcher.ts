@@ -104,6 +104,9 @@ function matchExplicitType(rawType?: string): Omit<ClassificationResult, 'classi
   if (/integer[\s-]*only|exact\s+integer|nearest\s+integer/i.test(normalized)) {
     return { questionType: 'numerical', integerOnly: true, canonicalTypeLabel: 'Integer-Only' };
   }
+  if (/numerical\s*value/i.test(normalized)) {
+    return { questionType: 'numerical', integerOnly: false, canonicalTypeLabel: 'Numerical Value Type' };
+  }
   if (/\binteger\b/i.test(normalized)) {
     return { questionType: 'numerical', integerOnly: false, canonicalTypeLabel: 'Integer Type' };
   }

@@ -53,11 +53,11 @@ CRITICAL RULES:
    - CORRECT in JSON: "$\\\\tau$", "$\\\\rho$", "$\\\\frac{a}{b}$", "$\\\\times$"
 2. MATH DELIMITERS & SPACING: Wrap inline equations in single dollar signs (e.g., "$E = mc^2$") and block equations in double dollar signs (e.g., "$$E = mc^2$$"). Always keep normal spaces between prose words and surrounding math delimiters (e.g., "length $L$ and cross-sectional area $A$", NOT "length$L$and cross-sectional area$A$").
 3. SECTIONS & LABELS: Create exactly one section for each Question Type requested. Name them sequentially ("Section A", "Section B", etc.) and make the section instruction accurately match the requested type.
-   - If the requested type is explicitly "Integer Type", title/describe it as Integer Type AND ensure every question has an exact integer numerical answer (never require rounding a fractional result to force an integer).
-   - If the requested type is "Numerical Answer Type" (or ordinary numerical), label it "Numerical Answer Type" (NOT "Integer Type").
+   - If the requested type is explicitly "Integer-Only" (or "Exact Integer"), title/describe it as Integer-Only AND ensure every question has an exact integer numerical answer (never require rounding a fractional result to force an integer).
+   - If the requested type is "Numerical Value Type" (or ordinary numerical), label it "Numerical Value Type" (NOT "Integer Type").
 4. MARKS ACCURACY: Every question's "marks" field is the mark value FOR THAT QUESTION. Each section's marks MUST sum exactly to that section's total, and the sum of ALL questions' marks across ALL sections MUST equal Total Marks (${roundMarks(totalMarks)}). Fractional marks (like 1.5) are allowed only when explicitly needed to match the requested marks.
 5. CLEAR PHYSICAL/MATH CONDITIONS: Whenever a question asks which parameters affect a quantity (e.g., drift velocity, current, resistance, capacitance, force), explicitly state what is held constant (e.g., "at constant potential difference $V$", "at constant current $I$", "for a wire of fixed length $L$"). Never leave controlled conditions ambiguous.
-6. OPTIONS: If the question type is NOT multiple choice (e.g., Short Answer, Numerical Answer Type, Integer Type, Fill in the Blanks), you MUST leave the "options" array empty [].
+6. OPTIONS: If the question type is NOT multiple choice (e.g., Short Answer, Numerical Value Type, Numerical Answer Type, Fill in the Blanks), you MUST leave the "options" array empty [].
 7. UNITS: NEVER use \\\\text{} (or any \\\\text-based unit annotation) inside $...$ or $$...$$ for units. Units must always be written as plain prose text immediately after the math expression closes.
    WRONG: "$a = 2\\\\text{cm}$"
    CORRECT: "$a = 2$ cm"

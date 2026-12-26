@@ -10,7 +10,7 @@ import { captureEvent } from "@/lib/analytics";
 import { Wordmark } from "@/components/foolscap/WritingDesk";
 import styles from "@/components/foolscap/foolscap.module.css";
 
-const PREDEFINED_OPTIONS = ["Single Correct", "Multiple Correct", "Numerical Answer Type", "Integer Type"];
+const PREDEFINED_OPTIONS = ["Single Correct", "Multiple Correct", "Numerical Value Type"];
 const BYOK_STORAGE_KEY = "graphite_fallback_gemini_key";
 
 export function CreatePaperDesk() {
